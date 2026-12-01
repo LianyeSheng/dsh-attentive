@@ -32,13 +32,16 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 ### 用 dsh 指令安装
 
-也可以把仓库作为 profile 的 git 依赖安装：
+也可以把仓库作为 profile 的 git 依赖安装。pnpm 用 `包名@解析后的 tarball URL` 标识 git 包，只写包名过不了构建门禁，所以下面先解析分支头提交、把同一个键写进 allowBuilds，再用这个提交安装：
 
 ```sh
-dsh plugin --profile web add github:LianyeSheng/dsh-attentive
+sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
+key="dsh-attentive@https://codeload.github.com/LianyeSheng/dsh-attentive/tar.gz/$sha"
+mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/web -y
+dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
 ```
 
-把 `web` 换成你实际使用的 profile 名。git 安装拿到的是源码，pnpm 会执行包里的 `prepare` 构建，而 pnpm 10 及以后默认拒绝执行：第一次运行会停下并打印包键名，把它写进 `~/.dsh/profiles/web/pnpm-workspace.yaml` 的 `allowBuilds`，再跑一次同样的命令。不想授予构建权限，就按下面的方式自己构建检出目录。
+把 `web` 换成你实际使用的 profile 名。预先允许之后，git 安装第一次就能跑通包里的 `prepare` 构建；否则 pnpm 10 及以后会拦下。若 pnpm 仍提示键不匹配，它会把确切的键打印出来，换成那个即可。不想授予构建权限，就按下面的方式自己构建检出目录。
 
 ### 从 GitHub 安装
 

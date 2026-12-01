@@ -32,13 +32,16 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 ### With the dsh CLI
 
-The repository can also be installed as a git dependency of a profile:
+The repository can also be installed as a git dependency of a profile. pnpm identifies a git-hosted package as `name@<resolved tarball URL>`, so approving a bare package name does not clear the build gate; the snippet resolves the branch head, approves exactly that key and then installs the same commit:
 
 ```sh
-dsh plugin --profile web add github:LianyeSheng/dsh-attentive
+sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
+key="dsh-attentive@https://codeload.github.com/LianyeSheng/dsh-attentive/tar.gz/$sha"
+mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/web -y
+dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
 ```
 
-Replace `web` with the profile you use. A git install fetches sources, so pnpm runs the package's `prepare` build, and pnpm 10 or newer refuses to run it until it is allowed: the first run stops and prints the package key, which goes under `allowBuilds` in `~/.dsh/profiles/web/pnpm-workspace.yaml`; run the same command again afterwards. If you would rather not grant build permission, build the checkout yourself as described below.
+Replace `web` with the profile you use. The approval lets the git install run the package's `prepare` build on the first try, which pnpm 10 and newer block otherwise. If pnpm still rejects the key, it prints the exact one to use — swap that in. If you would rather not grant build permission, build the checkout yourself as described below.
 
 ### From GitHub
 
