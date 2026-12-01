@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/dsh-attentive:
+  en: 9723b231c5b979ac
+  zh: 9723b231c5b979ac
+/dsh-attentive/1-introduction:
+  en: aa52fb5bef47bdd2
+  zh: 5066cea2cd9ba07a
+/dsh-attentive/2-core-features:
+  en: df2f062396726f80
+  zh: 088cf8e3087ade0c
+/dsh-attentive/2-core-features/the-notify-agent-tool:
+  en: e17de2c73e5403b9
+  zh: 943f27ab95176937
+/dsh-attentive/2-core-features/timely-reminders:
+  en: 4b497310562a280b
+  zh: 899442e68dd0a9b7
+/dsh-attentive/2-core-features/im-notifications-optional:
+  en: 557fcd5edd7b6f06
+  zh: b3fca47ae6ee55d2
+/dsh-attentive/3-install:
+  en: 9d35f887329ffbb5
+  zh: 52d66d8e0c64c347
+/dsh-attentive/3-install/from-github:
+  en: c8c25f9ce7ef604c
+  zh: e42582d54add55ef
+/dsh-attentive/3-install/platform-requirements:
+  en: 8bc29006b489a70e
+  zh: 929d708768d1345f
+/dsh-attentive/3-install/verify-the-install:
+  en: ff2d230d240fcc70
+  zh: 2b98c51e7006a8e0
+/dsh-attentive/4-license:
+  en: 2ca34891d2344172
+  zh: 495dfd6659bcddc8
