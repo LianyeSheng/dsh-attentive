@@ -1,0 +1,84 @@
+version: 2.1
+
+# CI has no desktop. The notification backends are exercised through the
+# injectable spawn helper and the browser half through its own unit tests, so
+# every job runs on a bare container.
+#
+# The bilingual pairing gate is not a job yet: six docs/*.md still have no
+# .zh.md counterpart, so a whole-corpus run would fail every build. Add it once
+# those pairs exist, or once the scope is narrowed in
+# .agents/se/scripts/docs/translation-pairing.manifest.json.
+
+executors:
+  node-24:
+    docker:
+      - image: cimg/node:24.10
+  python-3-13:
+    docker:
+      - image: cimg/python:3.13
+
+jobs:
+  check:
+    executor: node-24
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm
+          command: |
+            sudo npm install --global pnpm@12.20.0
+            pnpm --version
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Type-check both halves
+          command: pnpm run typecheck
+      - run:
+          name: Build and run the tests
+          command: pnpm test
+
+  gates:
+    executor: python-3-13
+    steps:
+      - checkout
+      - run:
+          name: Reject tracked secret environment files
+          command: python3 scripts/verify-no-env.py
+      - run:
+          name: Resolve the comparison base
+          command: |
+            set -eu
+            base=""
+            if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+              if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+                base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+              else
+                base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+              fi
+            fi
+            printf '%s\n' "$base" > /tmp/rfc-compare-base
+            echo "comparison base: ${base:-none; checking the whole corpus}"
+      - run:
+          name: Check links and anchors
+          command: |
+            base="$(cat /tmp/rfc-compare-base)"
+            if [ -n "$base" ]; then
+              python3 .agents/se/scripts/decisions/verify_links.py --base "$base"
+            else
+              python3 .agents/se/scripts/decisions/verify_links.py
+            fi
+      - run:
+          name: Check the decision documents
+          command: |
+            base="$(cat /tmp/rfc-compare-base)"
+            if [ -n "$base" ]; then
+              python3 .agents/se/scripts/decisions/verify.py --base "$base"
+            else
+              python3 .agents/se/scripts/decisions/verify.py
+            fi
+
+workflows:
+  verify:
+    jobs:
+      - check
+      - gates
