@@ -103,7 +103,7 @@
 ## 4. 发布
 
 - **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
-- `pnpm pack --dry-run --json` 当前是 **83 个文件**：`dist/` 41 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、`platform/*`、`connectors/*`）+ 42 个非 dist 文件（`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
+- `pnpm pack --dry-run --json` 当前是 **84 个文件**：`dist/` 41 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
 - 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
 - `engines.dsh: ^0.2.0` 由 DSH 的 `plugin-compatibility.ts` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 检查；因此当前 `0.2.3-alpha.3` 能通过，而普通 semver 规则（不含 prerelease）会判为不满足。改这个范围前先想清楚要不要支持 prerelease。
 - `engines.node >= 22`；`dsh.bundle.platforms` 决定这个 bundle 允许在哪些平台安装；`dsh.client.platform = web` 决定浏览器半边加载。
