@@ -1,13 +1,15 @@
-# 浏览器半边
+# The browser half
 
-这份文件回答：`src/client.ts` 为什么是一个不能 import/export 的单文件、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
+English | [中文](/docs/client.zh.md)
 
-## 1. 单文件约束与加载形状
+This document answers: why `src/client.ts` is a single file that cannot import/export, how it registers through the DSH module loader, what the presence store's contract is, how the detail page's four control groups read and write settings, how connector-group gating works, and what it degrades to when there is no settings service. For the Host-side decisions see `docs/architecture.md` and `docs/modules.md`.
 
-`package.json` 声明 `dsh.client = { platform: 'web', immediately: true }`，`exports['./client']` 指向 `dist/client.js`。这个文件由浏览器模块加载器当静态脚本加载，约定是：
+## 1. The single-file constraint and load shape
 
-- **不能有 import/export，不能有 JSX**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 单独编译，产物就是最终脚本；没有打包器、没有运行时依赖。
-- 模块体执行时立刻调用 `window.__ModuleLoader__.load`：
+`package.json` declares `dsh.client = { platform: 'web', immediately: true }`, and `exports['./client']` points at `dist/client.js`. The browser module loader loads this file as a static script, and the conventions are:
+
+- **No import/export and no JSX**. `tsconfig.client.json` compiles it separately with `module: ESNext`, `lib: DOM` and `types: []`, and the output is the final script; there is no bundler and no runtime dependency.
+- The module body calls `window.__ModuleLoader__.load` immediately when it runs:
 
 ```js
 window.__ModuleLoader__.load({
@@ -20,72 +22,72 @@ window.__ModuleLoader__.load({
 })
 ```
 
-- `id` 是包名（`PACKAGE = 'dsh-attentive'`），也是模块表里的条目名；`factory(require)` 只向模块表要 `react`，组件全部用 `React.createElement` 构造。
-- 返回的对象有三个成员：`inject`、`apply(ctx, config?)` 和给测试用的 `internals: { pickUiLocale, createPresenceStore, UI_TEXT }`。静态模块没有 export，`internals` 是单测触达纯函数的唯一入口。
-- `inject` 是 `['remote', 'remote.sessionStatus', 'sessions', 'slots', 'locale']`。`remote.settings` **不在这里**：它是可选依赖，经 `ctx.get('remote.settings')` 或 `ctx.remote.settings` 探测，缺失只让面板禁用，心跳照常。
-- `config` 是 DSH 同步过来的浏览器配置：一个 Proxy，每个顶层 **volatile** 字段按需返回 `SyncedConfigRef`（有 `get`/`getSnapshot`/`subscribe`），Host 推送新值时原地更新并通知订阅者。非 volatile 字段不会出现在这里。
-- 整个模块在页面加载时求值一次；测试必须先安装 `window`/`document`，再动态 import `dist/client.js`。
+- `id` is the package name (`PACKAGE = 'dsh-attentive'`) and also the entry name in the module table; `factory(require)` asks the module table only for `react`, and every component is built with `React.createElement`.
+- The returned object has three members: `inject`, `apply(ctx, config?)` and the test-only `internals: { pickUiLocale, createPresenceStore, UI_TEXT }`. A static module has no exports, so `internals` is the only entry point through which unit tests reach the pure functions.
+- `inject` is `['remote', 'remote.sessionStatus', 'sessions', 'slots', 'locale']`. `remote.settings` is **not here**: it is an optional dependency, probed through `ctx.get('remote.settings')` or `ctx.remote.settings`, and its absence only disables the panel; the heartbeat carries on as usual.
+- `config` is the browser config DSH syncs over: a Proxy whose every top-level **volatile** field returns a `SyncedConfigRef` on demand (with `get`/`getSnapshot`/`subscribe`); when the Host pushes a new value it updates in place and notifies the subscribers. Non-volatile fields do not appear here.
+- The whole module is evaluated once at page load; a test must install `window`/`document` first and then dynamically import `dist/client.js`.
 
-## 2. presence store 的契约
+## 2. The presence store contract
 
-`createPresenceStore({ holdMs, report })` 是一个给 `useSyncExternalStore` 用的外部 store：
+`createPresenceStore({ holdMs, report })` is an external store for `useSyncExternalStore`:
 
-| 成员 | 签名 | 行为 |
+| Member | Signature | Behavior |
 | --- | --- | --- |
-| `getSnapshot` | `() => PresenceSnapshot` | 返回稳定对象；只有发布时才换新对象 |
-| `subscribe` | `(listener) => () => void` | 增删监听器；返回 disposer |
-| `touch` | `() => void` | 只更新 `lastActivityAt`，不通知；下一拍 `beat()` 才发布 |
-| `wake` | `() => void` | 重读 visible/focused；两者都为真时把 `lastActivityAt` 设为现在；立即发布 |
-| `beat` | `() => void` | 计算当前快照；watching 时先 `report()`，再累加 `beats`/`lastBeatAt` 并发布 |
-| `dispose` | `() => void` | 清空监听器；定时器和 DOM 监听器由调用方清理 |
+| `getSnapshot` | `() => PresenceSnapshot` | Returns a stable object; a new object only on publish |
+| `subscribe` | `(listener) => () => void` | Adds and removes listeners; returns a disposer |
+| `touch` | `() => void` | Updates only `lastActivityAt` and does not notify; the next `beat()` publishes |
+| `wake` | `() => void` | Re-reads visible/focused; when both are true it sets `lastActivityAt` to now; publishes immediately |
+| `beat` | `() => void` | Computes the current snapshot; while watching it calls `report()` first, then adds to `beats`/`lastBeatAt` and publishes |
+| `dispose` | `() => void` | Clears the listeners; the caller cleans up the timer and the DOM listeners |
 
-快照字段：
+Snapshot fields:
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `watching` | `visible && focused && now - lastActivityAt <= holdMs`，与心跳上报条件完全同一条 |
+| `watching` | `visible && focused && now - lastActivityAt <= holdMs`, exactly the same condition as the heartbeat reporting condition |
 | `visible` | `document.visibilityState === 'visible'` |
-| `focused` | `document.hasFocus()`；没有该函数时为 false |
-| `lastActivityAt` | 最后一次交互（或 wake）的时钟读数 |
-| `holdMs` | 本拍现读的 `activityHoldMs`；配置改动下一拍可见 |
-| `beats` | 本次激活累计上报次数（watching 时每拍 +1） |
-| `lastBeatAt` | 最后一次上报的时钟读数 |
-| `now` | 本快照的时钟读数 |
+| `focused` | `document.hasFocus()`; false when the function is absent |
+| `lastActivityAt` | the clock reading of the last interaction (or wake) |
+| `holdMs` | the `activityHoldMs` read at this beat; a config change becomes visible on the next beat |
+| `beats` | the number of reports accumulated in this activation (one per beat while watching) |
+| `lastBeatAt` | the clock reading of the last report |
+| `now` | the clock reading of this snapshot |
 
-关键点：
+Key points:
 
-- `document.hasFocus()` 在每次 `compute` 里现读，不缓存；切到另一个窗口后即使文档仍持有焦点，`visible/focused` 组合也会让心跳停。
-- `holdMs` 来自 `config.activityHoldMs` 引用，读不到或不是数字时用 `30000`；因此详情页拖动“离开间隔”不需要重载页面。
-- `touch()` 故意不发布：`pointermove` 一秒能来几十次，发布交给下一拍。
-- `beat()` 里 `report()` 抛错被吞掉，`beats` 仍然加一；`report()` 找不到 main-view Session 时什么也不做，但计数照样增加。
-- `dispose()` 只断开订阅者，不碰 `setInterval` 和事件监听器——它们由 `apply` 里的 effect 负责。
+- `document.hasFocus()` is read fresh in every `compute` and never cached; after switching to another window, even if the document still holds focus, the `visible/focused` combination stops the heartbeat.
+- `holdMs` comes from the `config.activityHoldMs` ref, and falls back to `30000` when it cannot be read or is not a number; that is why dragging "leave interval" on the detail page needs no page reload.
+- `touch()` deliberately does not publish: `pointermove` can arrive dozens of times a second, so publishing is left to the next beat.
+- An error thrown by `report()` inside `beat()` is swallowed, and `beats` still increments; when `report()` cannot find a main-view Session it does nothing, but the count still increases.
+- `dispose()` only disconnects the subscribers and does not touch `setInterval` or the event listeners — the effect in `apply` owns them.
 
-## 3. 心跳与活动门控
+## 3. Heartbeat and activity gating
 
-`apply` 里的第一个 `ctx.effect` 负责计时器和 DOM 事件：
+The first `ctx.effect` in `apply` owns the timer and the DOM events:
 
-- `const BEAT_MS = 1000`，`setInterval(() => presence.beat(), BEAT_MS)`；Host 的 `presenceWindowMs` 默认 1500 ms 就是按 1 秒心跳留的余量。
-- 事件清单（与代码逐一对应）：
+- `const BEAT_MS = 1000`, `setInterval(() => presence.beat(), BEAT_MS)`; the Host's default `presenceWindowMs` of 1500 ms is exactly the margin left for a 1-second heartbeat.
+- The event list (one to one with the code):
 
-| 事件 | target | 选项 | 动作 |
+| Event | target | Options | Action |
 | --- | --- | --- | --- |
 | `pointermove` | `window` | `{ passive: true }` | `touch` |
 | `pointerdown` | `window` | `{ passive: true }` | `touch` |
 | `wheel` | `window` | `{ passive: true }` | `touch` |
 | `keydown` | `window` | `{ passive: true }` | `touch` |
 | `touchstart` | `window` | `{ passive: true }` | `touch` |
-| `scroll` | `window` | `{ passive: true, capture: true }` | `touch`（捕获，滚动容器里的滚动也能看到） |
-| `focus` | `window` | 默认 | `wake` |
-| `visibilitychange` | `document` | 默认 | `wake` |
+| `scroll` | `window` | `{ passive: true, capture: true }` | `touch` (capture, so scrolling inside a scroll container is seen too) |
+| `focus` | `window` | default | `wake` |
+| `visibilitychange` | `document` | default | `wake` |
 
-- 清理函数用同样的 `(type, listener, options)` 移除监听器，再 `clearInterval`，最后 `presence.dispose()`；`capture` 必须一致，否则移除不掉。
-- 每拍上报的对象是主视图保留的 Session：遍历 `ctx.sessions.list.getSnapshot().byId`，取第一个 `retainedBy.mainView > 0` 的行；没有就只计数不上报。
-- 上报调用 `ctx.remote.sessionStatus.mark(id, { type: 'acknowledge', throughTurn: 2147483647 })`，Promise 的拒绝被 `.catch(() => {})` 吞掉。`throughTurn` 用 `INT32_MAX` 表示“一直到最新”；Host 会把它夹到该 Session 的 `completedTurn`，且 `acknowledge` 不会清掉手工未读标记。
-- 页面隐藏/失焦时不再有 `watching` 的拍，Host 在 `presenceWindowMs` 过期后判为离开；用户只是停止交互时，`activityHoldMs` 到期后 client 主动停拍，Host 同样在一个窗口后判离开。
+- The cleanup function removes the listeners with the same `(type, listener, options)`, then calls `clearInterval`, and finally `presence.dispose()`; `capture` must match or the listener cannot be removed.
+- What each beat reports is the Session the main view retains: walk `ctx.sessions.list.getSnapshot().byId` and take the first row with `retainedBy.mainView > 0`; when there is none it only counts and does not report.
+- The report calls `ctx.remote.sessionStatus.mark(id, { type: 'acknowledge', throughTurn: 2147483647 })`, and a rejected Promise is swallowed by `.catch(() => {})`. `throughTurn` uses `INT32_MAX` to mean "up to the latest"; the Host clamps it to that Session's `completedTurn`, and `acknowledge` does not clear a manual unread mark.
+- Once the page is hidden or unfocused there are no more `watching` beats, and the Host judges a leave after `presenceWindowMs` expires; when the user merely stops interacting, the client stops beating once `activityHoldMs` expires, and the Host likewise judges a leave after one window.
 
-## 4. 详情页面板
+## 4. The detail page panel
 
-面板注册在 `plugins.detail.section`：
+The panel registers at `plugins.detail.section`:
 
 ```js
 ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
@@ -96,109 +98,109 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 }, Section))
 ```
 
-- `subject` 由页面传入；`Section` 只在 `subject.pkg?.name === 'dsh-attentive'` 时渲染，其它插件的页返回 `null`。bundle 页和 row 页都会命中（两者都带 `pkg`），`subject.kind` 不做限制。
-- 组件用 `React.useSyncExternalStore(panel.subscribe, panel.getSnapshot)` 取整份 `PanelSnapshot`；首次渲染到本插件页面时 `panel.begin()` 才发起 `describe()`（别人不会为这个页面付一次序列化成本）。
-- 四组 section，顺序固定：
+- `subject` is passed in by the page; `Section` renders only when `subject.pkg?.name === 'dsh-attentive'`, and returns `null` for another plugin's page. Both the bundle page and the row page hit it (both carry `pkg`), and `subject.kind` is not restricted.
+- The component reads the whole `PanelSnapshot` with `React.useSyncExternalStore(panel.subscribe, panel.getSnapshot)`; only on the first render into this plugin's page does `panel.begin()` start `describe()` (nobody else pays one serialization cost for this page).
+- Four section groups, in a fixed order:
 
-| section | 字段 | 控件 |
+| Section | Fields | Controls |
 | --- | --- | --- |
-| 设置 | `language` | 三段按钮 `auto`/`zh`/`en` |
-| 设置 | `activityHoldMs`、`presenceWindowMs`、`minTurnMs`、`volume` | 四个 range 滑块，显示单位分别是秒、秒、秒、百分比 |
-| 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
-| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun` | 六个开关，顺序即数组顺序 |
-| 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
+| Settings | `language` | three-segment buttons `auto`/`zh`/`en` |
+| Settings | `activityHoldMs`, `presenceWindowMs`, `minTurnMs`, `volume` | four range sliders, showing seconds, seconds, seconds and a percentage respectively |
+| Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
+| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `suppressWhileChildrenRun` | six switches, in array order |
+| Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
-- 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
-- `uiFromStored` 把毫秒换成秒（或 0..1 换成百分比），`storedFromUi` 换回去；`presenceWindowMs` 的导轨默认 1–10 秒，但行会把自己的 `max` 扩到当前值，既有的 30 秒会如实显示（见 `docs/configuration.md` 对 schema 上限的解释）。
-- 开关的 `checked` 由 `asChecked` 宽松解析（布尔、`'true'`/`'on'`/`'1'`、数字 `1`）；语言分段按钮的选中值来自 `panel.display('language')`。
-- 每个字段的启用条件是 `status === 'ready' && writable && fields` 里存在该键；不满足时控件 `disabled`，开关额外带 `title="这个 profile 里改不了这个字段"`。写失败时该行下方显示 `没保存成功：<reason>`。
-- 调试指示器只在 `debugPresence` 为真时出现：眼睛图标 + `正在看/没在看` + 最近交互秒数/隐藏原因 + 已上报计数。它和心跳读同一份 presence 快照；Host 收到的是同一判定下的 `mark`，没有 main-view Session 时只显示、不上报。
-- 所有可交互控件带 `data-notify-field`，行带 `data-notify-row`，section 带 `data-notify-section`，语言按钮带 `data-notify-choice`，指示器带 `data-notify-presence`；测试靠这些属性定位，不依赖文案。
-- UI 语言由 `pickUiLocale(panel.display('language'), ctx.locale.getLocale()?.active)` 决定：插件自己的 `language` 设置优先，否则跟 DSH 界面；只有主标签 `zh` 是中文，其它一律英文。`ctx.locale.subscribe` 与 config 引用订阅都会触发 `panel.bump()` 重绘。
+- Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
+- `uiFromStored` converts milliseconds to seconds (or 0..1 to a percentage), and `storedFromUi` converts back; the `presenceWindowMs` track defaults to 1–10 seconds, but the row widens its own `max` to the current value, so an existing 30 seconds is shown truthfully (see `docs/configuration.md` for the explanation of the schema upper bound).
+- A switch's `checked` is parsed leniently by `asChecked` (boolean, `'true'`/`'on'`/`'1'`, the number `1`); the selected value of the language segmented buttons comes from `panel.display('language')`.
+- A field is enabled when `status === 'ready' && writable && fields` contains that key; otherwise the control is `disabled`, and a switch additionally carries `title="这个 profile 里改不了这个字段"`. When a write fails, the row shows `没保存成功：<reason>` below it.
+- The debug indicator appears only when `debugPresence` is true: an eye icon + `正在看/没在看` + the seconds since the last interaction or the reason it is hidden + the report count. It reads the same presence snapshot as the heartbeat; what the Host receives is the `mark` under the same judgment, and with no main-view Session it only displays and does not report.
+- Every interactive control carries `data-notify-field`, a row carries `data-notify-row`, a section carries `data-notify-section`, the language buttons carry `data-notify-choice` and the indicator carries `data-notify-presence`; tests locate by these attributes and do not depend on the copy.
+- The UI language is decided by `pickUiLocale(panel.display('language'), ctx.locale.getLocale()?.active)`: the plugin's own `language` setting wins, otherwise it follows the DSH interface; only the primary tag `zh` is Chinese and everything else is English. Both `ctx.locale.subscribe` and the config ref subscriptions trigger `panel.bump()` to redraw.
 
-## 5. settings 写入协议
+## 5. The settings write protocol
 
-面板的写路径只有 `ctx.remote.settings`：
+The panel's only write path is `ctx.remote.settings`:
 
-1. **发现服务**：`settingsRemoteOf(ctx)` 先看 `ctx.get('remote.settings')`，再看 `ctx.remote.settings`；都没有时 `status = 'unavailable'`，所有控件禁用并显示“这个 profile 没有启用设置服务，改不了”，心跳不受影响。
-2. **读命名空间**：`begin()` 调一次 `describe()`；`unwrap` 同时接受裸值、`{ ok: true, value }`、`{ ok: false, error }` 三种形状，失败时抛带 `code` 的 Error。
-3. **挑本插件行**：先找 schema 里同时有 `debugPresence` 和 `activityHoldMs` 的 namespace，否则退回 `ns` 以 `dsh-attentive` 结尾的行。命中的 `ns`、`revision`、`schema`、`value`、`answer.writable !== false` 一起进快照。schema 解析支持 `{ uid, refs }` 包装和 `{ dict }` / `{ properties }` 的扁平形状，字段默认值从 `meta.default` 取。
-4. **写入**：`write(field, value)` 要求 `status === 'ready'`、可写、`ns` 非空；先乐观写入 `pending[field]`，然后 `update(ns, { [field]: value }, revision)`。成功时用应答里的 namespace 视图 `confirm`：更新 `revision`、合并 `value`、写入刚写的字段，清掉 `pending/drag/errors`。
-5. **冲突重试**：错误码是 `settings/conflict` 或 `settings-conflict`，或 message 匹配 `/settings?[-_/]?conflict/i` 时，`load(true)` 静默重读一次拿新 revision，然后**只重试一次**；再次失败走普通失败路径。静默重读保留当前控件状态，避免闪一下全禁用。
-6. **降级**：其它错误把 message 写进 `errors[field]`，行下方显示；值仍展示 `pending` 里的乐观值，直到刷新或下次读。没有 `remote.settings`、找不到 namespace、`describe` 抛错都归为 `unavailable`；`answer.writable === false` 时状态仍是 `ready`，但所有字段不可写。两种情况的界面提示相同：顶部显示“这个 profile 没有启用设置服务，改不了”，首次读取中不显示，避免闪一句假话。
+1. **Discover the service**: `settingsRemoteOf(ctx)` looks at `ctx.get('remote.settings')` first, then at `ctx.remote.settings`; with neither, `status = 'unavailable'`, every control is disabled and shows "这个 profile 没有启用设置服务，改不了", and the heartbeat is unaffected.
+2. **Read the namespace**: `begin()` calls `describe()` once; `unwrap` accepts three shapes at the same time — a bare value, `{ ok: true, value }` and `{ ok: false, error }` — and throws an Error carrying `code` on failure.
+3. **Pick this plugin's row**: it first looks for the namespace in the schema that has both `debugPresence` and `activityHoldMs`, and otherwise falls back to the row whose `ns` ends with `dsh-attentive`. The matched `ns`, `revision`, `schema`, `value` and `answer.writable !== false` enter the snapshot together. Schema parsing supports the `{ uid, refs }` wrapper and the flat `{ dict }` / `{ properties }` shapes, and field defaults come from `meta.default`.
+4. **Write**: `write(field, value)` requires `status === 'ready'`, writability and a non-empty `ns`; it writes optimistically into `pending[field]` first, then calls `update(ns, { [field]: value }, revision)`. On success it uses the namespace view in the answer to `confirm`: it updates `revision`, merges `value`, writes the field just written, and clears `pending/drag/errors`.
+5. **Conflict retry**: when the error code is `settings/conflict` or `settings-conflict`, or the message matches `/settings?[-_/]?conflict/i`, it re-reads silently with `load(true)` to get a new revision, and then **retries exactly once**; a second failure takes the ordinary failure path. The silent re-read keeps the current control state so the panel does not flash all-disabled.
+6. **Degrade**: any other error writes the message into `errors[field]`, shown below the row; the value still shows the optimistic value in `pending` until a refresh or the next read. No `remote.settings`, no namespace found and a `describe` throw all count as `unavailable`; when `answer.writable === false` the status stays `ready` but every field is unwritable. Both cases show the same interface hint: the top says "这个 profile 没有启用设置服务，改不了", which is not shown during the first read, so a false sentence never flashes.
 
-`panel.display(field)` 的优先级固定为：`pending` → 浏览器配置引用（`config[field].get()`，Host 推送的最新值）→ `describe` 返回的 `value` → schema 默认值 → 文件内 `FALLBACKS`。这解释了为什么面板改完不重载也能立刻看到值：写入成功后 Host 会把新值通过 config 引用推回来，`display` 直接读引用，而不是等下一次 `describe`。
+`panel.display(field)` has a fixed priority: `pending` → the browser config ref (`config[field].get()`, the latest value the Host pushed) → the `value` returned by `describe` → the schema default → the file's `FALLBACKS`. This explains why a change shows immediately without a reload: after a successful write the Host pushes the new value back through the config ref, and `display` reads the ref directly instead of waiting for the next `describe`.
 
-可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 14 个；`describe` 的 schema 就是这 14 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
+Only the 14 fields declared `.volatile()` in the Host's `Config` are writable; the `describe` schema is exactly the projection of those 14 fields. `enabled`, `command`, `icon*`, `debugLog` and the rest are not in the panel, and changing them requires reloading the plugin (see `docs/configuration.md`).
 
-## 6. 连接器分组的门控
+## 6. Connector group gating
 
-连接器分组的**账号状态**不读 settings，而是读 DSH 的连接器账号流（开关/接收者本身仍是 settings 字段）。命名空间同样按可选依赖处理：`connectorAccountsRemoteOf(ctx)` 先看 `ctx.get('remote.connectorAccounts')`，再看 `ctx.remote.connectorAccounts`；两者都没有时整组显示 `no-connectors`，控件禁用。
+The connector group's **account state** does not read settings; it reads DSH's connector account stream (the switch and the recipient are still settings fields). The namespace is likewise treated as an optional dependency: `connectorAccountsRemoteOf(ctx)` looks at `ctx.get('remote.connectorAccounts')` first, then at `ctx.remote.connectorAccounts`; with neither, the whole group shows `no-connectors` and the controls are disabled.
 
-| 状态 | 来源 |
+| State | Source |
 | --- | --- |
-| `loading` | 初始值，尚未开始探测 |
-| `no-connectors` | 这个 DSH 没有 `connectorAccounts` 命名空间 |
-| `not-installed` | 账号流有帧，但列表里没有飞书条目 |
-| `checking` | 已订阅，等待第一帧；或条目 `display.phase` 为 `checking`/`connecting` |
-| `connected` | 条目 `display.phase === 'connected'` |
-| `disconnected` | 其它 phase、流正常结束、流抛错、或 5 秒内没有首帧 |
-| `unsupported` | settings schema 里没有 `feishuSend`/`feishuTarget`（旧 Host 存不了这两个字段） |
+| `loading` | the initial value, probing has not started |
+| `no-connectors` | this DSH has no `connectorAccounts` namespace |
+| `not-installed` | the account stream has frames, but the list has no Feishu entry |
+| `checking` | subscribed, waiting for the first frame; or the entry's `display.phase` is `checking`/`connecting` |
+| `connected` | the entry's `display.phase === 'connected'` |
+| `disconnected` | any other phase, the stream ending normally, the stream throwing, or no first frame within 5 seconds |
+| `unsupported` | the settings schema has no `feishuSend`/`feishuTarget` (an older Host cannot store these two fields) |
 
-流程：
+Flow:
 
-- `Section` 首次在本文档页面挂载时 `panel.begin()`；`begin()` 在第一次挂载时调 `startConnectors()`，同一 mount 内不重复探测；卸载时 `panel.end()` 停掉流，下次挂载重新探测（这是失败/超时后的重试路径）。
-- `remote.watch(controller.signal)` 是一个 `AsyncIterable`；每来一帧就 `adoptAccounts(view)`，按 `packageName === '@deepseek-ai/dsh-feishu'` 或 `key` 包含 `feishu` 找条目，读 `display.phase` 与本地化文案。
-- `CONNECTOR_FIRST_FRAME_MS = 5000`：5 秒没有首帧就把状态设为 `disconnected` 并 `controller.abort()`，不让一个不响应的流永远卡住开关。
-- 流结束或抛错都只落到 `disconnected`，不冒泡；`stop()` 幂等，`AbortController` 随卸载 abort。
-- 开关可动的条件是：schema 有这两个字段、两个字段在 settings 里可写、且状态为 `connected`。不满足时开关 `disabled`，副标题显示对应提示（`feishuNoConnectors`/`feishuNotInstalled`/`feishuChecking`/`feishuDisconnected`/`feishuUnsupported`）。
-- 接收者输入框只在 `connectorUsable && feishuSend` 已打开时出现；输入只改 `typed` 草稿，失焦或 Enter 才 `commitText` 写入，避免每个按键一次 Remote。
-- 账号名从条目的 `display.status`/`display.detail` 里用“已登录为 …”/“Signed in as …”提取，提取不到就显示“当前登录账号”。
+- `Section` calls `panel.begin()` when it first mounts on this document's page; `begin()` calls `startConnectors()` on the first mount and does not probe again within the same mount; on unmount `panel.end()` stops the stream, and the next mount probes again (this is the retry path after a failure or timeout).
+- `remote.watch(controller.signal)` is an `AsyncIterable`; every frame calls `adoptAccounts(view)`, which finds the entry by `packageName === '@deepseek-ai/dsh-feishu'` or a `key` containing `feishu`, and reads `display.phase` and the localized copy.
+- `CONNECTOR_FIRST_FRAME_MS = 5000`: when no first frame arrives within 5 seconds, the state becomes `disconnected` and `controller.abort()` fires, so an unresponsive stream cannot leave the switch stuck forever.
+- A stream that ends or throws only lands on `disconnected` and never bubbles; `stop()` is idempotent, and the `AbortController` aborts on unmount.
+- The switch can move when the schema has both fields, both fields are writable in settings, and the state is `connected`. Otherwise the switch is `disabled` and the subtitle shows the matching hint (`feishuNoConnectors`/`feishuNotInstalled`/`feishuChecking`/`feishuDisconnected`/`feishuUnsupported`).
+- The recipient input appears only when `connectorUsable && feishuSend` is already on; typing only changes the `typed` draft, and only blur or Enter calls `commitText` to write, so there is no one Remote call per keystroke.
+- The account name is extracted from the entry's `display.status`/`display.detail` with "已登录为 …"/"Signed in as …", and when extraction fails it shows "当前登录账号".
 
-## 7. `PanelSnapshot` 一览
+## 7. `PanelSnapshot` at a glance
 
-组件只读这一份快照，所有字段都在同一个对象里发布，避免多个 `useState` 之间的撕裂：
+The component reads only this snapshot, and all fields are published in the same object, avoiding tearing between several `useState`s:
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
 | `status` | `loading` / `ready` / `unavailable` |
-| `error` | 首次读取失败的原因；成功时为 `null` |
-| `writable` | profile 是否接受写入（`describe` 的 `writable !== false`） |
-| `ns` | 本插件 settings 行的命名空间 id，找到后一直复用 |
-| `revision` | 下一次 `update` 要带的并发 revision |
-| `fields` | namespace schema 的字段表（`debugPresence`、`activityHoldMs` 等），决定哪些控件可写 |
-| `value` | `describe` 返回的已存值 |
-| `pending` | 已发出但尚未确认的乐观值，优先级最高 |
-| `drag` | 拖动中的滑块位置（显示单位），松手提交后清除 |
-| `errors` | 每个字段最近一次写入失败的原因 |
-| `typed` | 文本输入框的草稿值（`feishuTarget`），提交后清除 |
-| `connectors` | `{ state, account }`：飞书账号门控状态与最后一条账号条目 |
-| `presence` | 最近一次心跳快照，开发者指示器读它 |
+| `error` | why the first read failed; `null` on success |
+| `writable` | whether the profile accepts writes (`describe`'s `writable !== false`) |
+| `ns` | the namespace id of this plugin's settings row, reused once found |
+| `revision` | the concurrency revision the next `update` must carry |
+| `fields` | the namespace schema's field table (`debugPresence`, `activityHoldMs` and so on), which decides which controls are writable |
+| `value` | the stored value returned by `describe` |
+| `pending` | optimistic values already sent but not yet confirmed, highest priority |
+| `drag` | slider positions mid-drag (display units), cleared after release commits |
+| `errors` | why the most recent write failed, per field |
+| `typed` | the text input's draft (`feishuTarget`), cleared after commit |
+| `connectors` | `{ state, account }`: the Feishu account gating state and the last account entry |
+| `presence` | the latest heartbeat snapshot, which the developer indicator reads |
 
-一次打开/写入的顺序是：`Section` 首次渲染且 subject 命中 → `useEffect` 调 `begin()` → `loading` → `describe()` 返回并 `pickNamespace` → `ready` + `fields/value/revision` → `display()` 渲染控件 → 用户改动 → `write()` 先写 `pending` 再 `update()` → `confirm` 或冲突重读一次或 `reject` → config 引用推送触发订阅回调 → `panel.bump()` 重绘。
+The order of one open/write is: `Section` renders for the first time with a matching subject → `useEffect` calls `begin()` → `loading` → `describe()` returns and `pickNamespace` runs → `ready` + `fields/value/revision` → `display()` renders the controls → the user changes something → `write()` writes `pending` first and then `update()` → `confirm`, or a conflict re-read once, or `reject` → a config ref push triggers the subscription callback → `panel.bump()` redraws.
 
-## 8. 失败模式与测试
+## 8. Failure modes and tests
 
-- **没有 settings 服务**：`status = 'unavailable'`，四组 section 照常渲染（开关/滑块/文本框禁用，连接器组给出自己的提示或保持禁用），心跳和开发者指示器继续工作；`test/client.test.js` 的“完全没有设置服务时，心跳仍然照常上报”固定这一点。
-- **找不到 namespace 或 `describe` 失败**：`status = 'unavailable'`，只改提示文案；`writable === false` 时 `status = 'ready'` 但每个字段都禁用。两种情况都不会抛到页面外。
-- **写失败/冲突**：冲突只重试一次，失败后保留乐观值并在行下显示原因；Remote 调用失败不会冒泡成未捕获 rejection。
-- **连接器流不可用/超时/无条目**：分别落到 `no-connectors`/`disconnected`/`not-installed`，开关保持禁用，提示行说明下一步；5 秒首帧超时会 abort 当前流，下一次挂载重试，不会无限等待。
-- **旧 Host 没有这两个字段**：schema 缺 `feishuSend`/`feishuTarget` 时整组标为 `unsupported`（“当前版本不支持”），不会尝试写入不存在的字段。
-- **订阅泄漏**：两个 `ctx.effect` 分别清理计时器/监听器和 config/locale 订阅；组件卸载后 fake React 的订阅表必须为空。
-- **加载失败**：模块体在加载时调用 `window.__ModuleLoader__`，没有 `window` 会在 import 阶段抛错；`factory` 从 `require('react')` 拿不到 React 会在激活阶段抛错。这两者都是环境问题，不是运行时降级点。
-- **已知限制**：面板文案（`UI_TEXT`）在 `client.ts` 内，不来自 `locale/*.json`；改文案要同时改中英两份。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
+- **No settings service**: `status = 'unavailable'`, the four section groups still render (switches/sliders/text box disabled, the connector group shows its own hint or stays disabled), and the heartbeat and developer indicator keep working; the "完全没有设置服务时，心跳仍然照常上报" case in `test/client.test.js` pins this.
+- **Namespace not found or `describe` fails**: `status = 'unavailable'`, and only the hint copy changes; when `writable === false`, `status = 'ready'` but every field is disabled. Neither case throws outside the page.
+- **Write failure/conflict**: a conflict retries only once, and after a failure the optimistic value stays with the reason shown below the row; a failed Remote call never bubbles up as an unhandled rejection.
+- **Connector stream unavailable/timed out/empty**: these land on `no-connectors`/`disconnected`/`not-installed`, the switch stays disabled, and the hint line says what to do next; the 5-second first-frame timeout aborts the current stream, and the next mount retries, so there is no infinite wait.
+- **Older Host without these two fields**: when the schema lacks `feishuSend`/`feishuTarget` the whole group is marked `unsupported` ("当前版本不支持") and never tries to write a field that does not exist.
+- **Subscription leaks**: the two `ctx.effect`s clean up the timer/listeners and the config/locale subscriptions respectively; after the component unmounts, the fake React's subscription table must be empty.
+- **Load failure**: the module body calls `window.__ModuleLoader__` at load time, so a missing `window` throws during import; if `factory` cannot get React from `require('react')` it throws during activation. Both are environment problems, not runtime degradation points.
+- **Known limitations**: the panel copy (`UI_TEXT`) lives inside `client.ts` and does not come from `locale/*.json`; changing the copy means changing both the Chinese and English versions. The client handles only volatile fields, and non-volatile fields are never writable from the panel. The `value` read by `describe` may be stale because another page changed it, but `display` prefers the pushed config ref, so what it shows is still current.
 
-测试集中在 `test/client.test.js`（42 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
+The tests are concentrated in `test/client.test.js` (42 items): `createPage` fakes `window/document/__ModuleLoader__/Date.now/setInterval`, `createReactHarness` renders a tree with a fake React and records effects/subscriptions, the `settings` parameter has the three modes `'remote'`, `'get'` and `'absent'`, `connectorAccounts` can inject an account stream, absence or a timeout, and `OWN_SUBJECT` is fixed to `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`. The assertions cover gating events, the per-second mark, the heartbeat without settings, the four control groups, language switching, write revision/conflict retry/failure degradation, connector gating and teardown.
 
-| 测试组 | 固定的行为 |
+| Test group | Behavior pinned |
 | --- | --- |
-| heartbeat | 可见/聚焦/活动三条同时满足才 mark；hold 过期停 mark；hold 值每拍现读；无主视图 Session 不 mark；mark 的 payload 是 acknowledge |
-| listeners | 八个事件的 target/type/passive/capture 与代码一致；清理函数移除计时器与全部监听器 |
-| panel subject | 非本插件的 subject 返回 `null`；未打开详情页不 `describe` |
-| panel controls | 四组 section 的标题与语言切换；14 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
-| settings write | 开关/语言分段写入带 revision；冲突重新 describe 后重试一次；返回的新 revision 供下一次写入；`ctx.get` 暴露命名空间也可写 |
-| settings absent | 无设置服务时控件禁用并提示，心跳照常；找不到命名空间同样降级；只有 volatile 字段可改 |
-| connector gate | 无 `connectorAccounts` → `no-connectors`；有流但无飞书条目 → `not-installed`；`connected` 才让开关可动；`checking`/`disconnected`/5 秒超时/流抛错各有提示；schema 缺字段 → `unsupported`；卸载 abort 账号流 |
-| store contract | `getSnapshot` 稳定、订阅可退订、touch/wake/beat 的语义与快照字段 |
+| heartbeat | mark only when visible/focused/active all hold; hold expiry stops the mark; the hold value is read fresh every beat; no mark without a main-view Session; the mark payload is acknowledge |
+| listeners | the eight events' target/type/passive/capture match the code; the cleanup function removes the timer and every listener |
+| panel subject | another plugin's subject returns `null`; a detail page that was never opened does not `describe` |
+| panel controls | the four section groups' titles and language switching; all 14 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
+| settings write | switch/language segment writes carry the revision; a conflict re-describes and retries once; the returned new revision serves the next write; a namespace exposed through `ctx.get` is writable too |
+| settings absent | with no settings service the controls are disabled with a hint and the heartbeat carries on; a missing namespace degrades the same way; only volatile fields are writable |
+| connector gate | no `connectorAccounts` → `no-connectors`; a stream without a Feishu entry → `not-installed`; only `connected` lets the switch move; `checking`/`disconnected`/the 5-second timeout/a stream throw each have their own hint; a schema missing the fields → `unsupported`; unmount aborts the account stream |
+| store contract | `getSnapshot` is stable, subscriptions can be disposed, and the semantics of touch/wake/beat and the snapshot fields |
 
-下一份：`docs/configuration.md` 是 37 项配置与常见组合的参考。
+Next: `docs/configuration.md` is the reference for the 37 configuration items and common combinations.
