@@ -30,6 +30,16 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 ## 3. 安装
 
+### 用 dsh 指令安装
+
+也可以把仓库作为 profile 的 git 依赖安装：
+
+```sh
+dsh plugin --profile web add github:LianyeSheng/dsh-attentive
+```
+
+把 `web` 换成你实际使用的 profile 名。git 安装拿到的是源码，pnpm 会执行包里的 `prepare` 构建，而 pnpm 10 及以后默认拒绝执行：第一次运行会停下并打印包键名，把它写进 `~/.dsh/profiles/web/pnpm-workspace.yaml` 的 `allowBuilds`，再跑一次同样的命令。不想授予构建权限，就按下面的方式自己构建检出目录。
+
 ### 从 GitHub 安装
 
 目前不通过 npm 分发，请从 GitHub 克隆到本地安装。需要 Git、Node 22 或更新版本，以及 pnpm：

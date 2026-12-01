@@ -30,6 +30,16 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 ## 3. Install
 
+### With the dsh CLI
+
+The repository can also be installed as a git dependency of a profile:
+
+```sh
+dsh plugin --profile web add github:LianyeSheng/dsh-attentive
+```
+
+Replace `web` with the profile you use. A git install fetches sources, so pnpm runs the package's `prepare` build, and pnpm 10 or newer refuses to run it until it is allowed: the first run stops and prints the package key, which goes under `allowBuilds` in `~/.dsh/profiles/web/pnpm-workspace.yaml`; run the same command again afterwards. If you would rather not grant build permission, build the checkout yourself as described below.
+
 ### From GitHub
 
 The plugin is not distributed through npm; clone the repository from GitHub and install it locally. Requires Git, Node 22 or newer and pnpm:
