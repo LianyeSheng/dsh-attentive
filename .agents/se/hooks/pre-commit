@@ -1,0 +1,18 @@
+#!/bin/sh
+# Installed by the se-tools kit (git-practice component).
+# Runs the installed gates that are present; a consumer with fewer components
+# gets fewer checks. The link gate reads the working tree because an untracked
+# installation keeps its installed tree out of the index.
+set -e
+if [ -f .agents/se/scripts/docs/verify_translation_pairing.py ]; then
+  python3 .agents/se/scripts/docs/verify_translation_pairing.py
+fi
+if [ -f .agents/se/scripts/decisions/verify.py ]; then
+  python3 .agents/se/scripts/decisions/verify.py --staged
+fi
+if [ -f .agents/se/scripts/decisions/verify_links.py ]; then
+  python3 .agents/se/scripts/decisions/verify_links.py
+fi
+if [ -f .agents/se/scripts/docs-consistency/docs_consistency.py ]; then
+  python3 .agents/se/scripts/docs-consistency/docs_consistency.py lint
+fi

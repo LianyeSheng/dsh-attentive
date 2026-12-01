@@ -1,5 +1,5 @@
 {
-  "kit_revision": "2026-11-27.1",
+  "kit_revision": "2026-12-01.1",
   "components": [
     "git-practice",
     "kit",
@@ -11,23 +11,33 @@
   "agents_md_created": true,
   "files": [
     {
+      "path": ".agents/se/hooks/commit-msg",
+      "sha256": "8c655e25efcaa6105f7e5e6785cb73e4cd729cd620fdcc732b7958651dae68e1",
+      "component": "git-practice"
+    },
+    {
+      "path": ".agents/se/hooks/pre-commit",
+      "sha256": "fc6084db2d5004a3b628ef68326a7d30cce43f7df53cc4afff25bff8b4a9dee1",
+      "component": "git-practice"
+    },
+    {
       "path": ".agents/se/README.i18n.yaml",
-      "sha256": "c2860c60ace88d1b7974b37e6c125b3e95513cdcd602da10d26dc23acff6babd",
+      "sha256": "50256c4320ca8411a0c6469608521d5d5d6cfb00cd4b3994e85aba7a1008bbca",
       "component": "kit"
     },
     {
       "path": ".agents/se/README.md",
-      "sha256": "5e44ded2e1db790fec901c8db665afa483b117865dba181124b8ceb5eb0e56df",
+      "sha256": "2983c77e365e1a9da926ab0335495485c5a772829588360406eb05e002e4a14d",
       "component": "kit"
     },
     {
       "path": ".agents/se/README.zh.md",
-      "sha256": "b02daf985f1c046b68f01bc0b5197b5a7907a732c77afb29851ed39a1dd2eb72",
+      "sha256": "d519672145fcebfe09ad09bd92820064ca98aa196f8f098aacce6ef22c24f175",
       "component": "kit"
     },
     {
       "path": ".agents/se/scripts/kit/manager.py",
-      "sha256": "94608cd221f7d8a429e22a6f03f41ef27f5a908c6f2b968571998f22eb9e6f1d",
+      "sha256": "43d72f98b527852fee95e03f479b874e383a5bb8717712c15384f64200b6dc30",
       "component": "kit"
     },
     {
@@ -367,7 +377,7 @@
     }
   ],
   "blocks": {
-    "git-practice": "85addaf5b239ddd0c5da30f5cad90ec7d562fc43f8b09ff96dc32982c8c99209",
+    "git-practice": "9c571d0b71e4719b0c8ae731611a704b0209df45339384f6279e09df1b41cd41",
     "kit": "4f9ddd0531b03c3057df4c4cf022f9f147bc2ca7807cbdfc9fc9369fd6c9bcfc",
     "records": "14312baa26dff38b4da4009b5de32510a288ae597c206241b8918271afdf35ba",
     "bilingual-docs": "6c81f60df2dabd61f952a512ba1a57eb3d469b0138007c0745c9ea31108b2a3f",

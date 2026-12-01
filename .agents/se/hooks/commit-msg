@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed by the se-tools kit (git-practice component).
+# The Docs-Reason check runs only when docs-consistency is installed.
+set -e
+if [ -f .agents/se/scripts/docs-consistency/docs_consistency.py ]; then
+  python3 .agents/se/scripts/docs-consistency/docs_consistency.py check --staged --message-file "$1"
+fi

@@ -31,7 +31,7 @@
 | `.agents/se/scripts/docs-consistency/` | 文档引用检查器与 Docs-Reason 门禁。 | `docs-consistency` |
 | `.agents/se/scripts/kit/manager.py` 与 `.agents/se/README.md`（连同 `.zh.md` 与 `.i18n.yaml` 两个同级文件） | 安装器副本与本采用指南。 | `kit` |
 | `.agents/skills/instruction-audit/` | 只读的指令冗余审计；不贡献常驻块。 | `kit` |
-| `AGENTS.md` 块 | 每个所选组件一个标记块；`git-practice` 只贡献该块。 | 所有所选组件 |
+| `AGENTS.md` 块 | 每个所选组件一个标记块；`git-practice` 还会安装共享门禁钩子。 | 所有所选组件 |
 
 安装后的树是生成的。作者编辑工具包源码并重新生成；对受管安装副本的手工修改会被下一次渲染覆盖，并被作为漂移捕获。seed 文件是例外：安装器只在缺失时写入，之后不再管理，因此手工编辑是正当的。
 
@@ -41,7 +41,7 @@
 
 每个组件都是可选的。仓库只安装 `--components` 点名的组件；没有必需核心，也没有默认选择，因此除非仓库所有者选择，任何内容都不会进入仓库。前置条件只是依赖，不是要求：`bilingual-docs` 与 `process` 依赖 `records`，选择其一就必须在同一次运行中选择 `records` 或已安装它；但一个都不想要的仓库同样是自洽的。
 
-`records` 拥有记录层：记录契约、记录格式、锚点约定、复查清单、记录模板、四个 `decision-*` 技能、校验器及其测试。`process` 拥有任务层：任务分类表、简报、流程、研究与派单规则、证据与验收、拉取请求模板与设计技能；它依赖 `records`。`bilingual-docs` 加入配对契约，并使采用仓库为其自有在范围文档配对；它的门禁使用 Python 3 与标准库运行，且依赖 `records`。`docs-consistency` 加入文档引用检查与 Docs-Reason 门禁；它安装一份 seed 配置，不安装实际生效的钩子或 CI workflow。`kit` 把安装器副本、`instruction-audit` 技能与本指南安装到目标仓库，使目标仓库保留安装器与本指南；移除可在目标上执行，更新仍需从 kit checkout 运行。`git-practice` 承载作者个人的 Git 习惯；它贡献一个 `AGENTS.md` 块、不安装文件。任何组件都不改变另一个组件的保证，也没有任何选择由其他组件的存在而隐含。
+`records` 拥有记录层：记录契约、记录格式、锚点约定、复查清单、记录模板、四个 `decision-*` 技能、校验器及其测试。`process` 拥有任务层：任务分类表、简报、流程、研究与派单规则、证据与验收、拉取请求模板与设计技能；它依赖 `records`。`bilingual-docs` 加入配对契约，并使采用仓库为其自有在范围文档配对；它的门禁使用 Python 3 与标准库运行，且依赖 `records`。`docs-consistency` 加入文档引用检查与 Docs-Reason 门禁；它安装一份 seed 配置，不安装实际生效的钩子或 CI workflow。`kit` 把安装器副本、`instruction-audit` 技能与本指南安装到目标仓库，使目标仓库保留安装器与本指南；移除可在目标上执行，更新仍需从 kit checkout 运行。`git-practice` 把共享门禁钩子安装到 `.agents/se/hooks/`，并在 clone 没有其他 hooks 路径时把 `core.hooksPath` 指向它；它贡献一个 `AGENTS.md` 块。任何组件都不改变另一个组件的保证，也没有任何选择由其他组件的存在而隐含。
 
 ## 组件
 
@@ -54,7 +54,7 @@
 | `bilingual-docs` | 双语配对契约、翻译规则、归采用方所有的术语表，以及基于 Python 3 与标准库的可选配对门禁。 | `records` |
 | `docs-consistency` | 阻塞性的文档引用检查器，以及面向映射代码变更的 Docs-Reason 门禁，模块映射归采用方所有。 | 无 |
 | `kit` | 安装器、安装 manifest 协议、`instruction-audit` 技能，以及面向安装树的采用指南。 | 无 |
-| `git-practice` | 作者的 Git 习惯：自带钩子、只提交任务所需、推送需批准、诚实的 agent 身份与密钥卫生。 | 无 |
+| `git-practice` | 作者的 Git 习惯：安装并激活门禁钩子、只提交任务所需、推送需批准、诚实的 agent 身份与密钥卫生。 | 无 |
 
 ## 前置条件
 
@@ -125,7 +125,7 @@ git -C ../svc commit -m "chore: adopt the development kit"
 2. 应用安装；安装器写入载荷与 `.agents/se/install-manifest.json`，并因仓库没有 `AGENTS.md` 而创建它。
 3. 把安装树、`AGENTS.md` 块与 manifest 一起提交，使采用成为一个可评审变更。
 4. 用安装的模板创建仓库自己的决策树，从 proposed 生命周期开始；工具包不导入任何决策历史。
-5. 按 `records` 块声明的门禁顺序把安装的校验器接入仓库的 hook 或 CI，并提交该接线。
+5. `git-practice` 组件会安装共享门禁钩子，并在 clone 没有其他 hooks 路径时激活它们；如果仓库已用其他钩子系统，就把安装的门禁接进去。钩子文件随安装树一起提交，全新 clone 后运行一次 `core.hooksPath` 激活命令。
 6. 在后续安装运行中加入更多组件，在 DSH 配置档而非仓库中加入可选插件。
 
 ## 走查：既有仓库
@@ -145,7 +145,7 @@ git -C ../svc commit -m "chore: adopt the development kit"
 
 ```json
 {
-  "kit_revision": "2026-11-27.1",
+  "kit_revision": "2026-12-01.1",
   "components": ["records"],
   "mode": "tracked",
   "agents_md_created": true,

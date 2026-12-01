@@ -41,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,6 +97,7 @@ class Registry:
     revision: str
     components: dict
     order: list
+    hooks: dict
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,72 @@ def installed_root_of(rel: str):
     return None
 
 
+def selected_hooks_path(registry, component_ids):
+    """The hooks directory declared by an installed component, if any."""
+    installed = set(component_ids)
+    for component_id, hooks_path in registry.hooks.items():
+        if component_id in installed:
+            return hooks_path
+    return None
+
+
+def git_hooks_state(target: Path, hooks_path: str):
+    """Report how core.hooksPath relates to the kit's hooks directory."""
+    if not (target / ".git").exists():
+        return "no-repository", None
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True,
+        )
+        if top.returncode != 0:
+            return "no-repository", None
+        if Path(top.stdout.strip()).resolve() != target.resolve():
+            return "not-root", None
+        current = subprocess.run(
+            ["git", "-C", str(target), "config", "--get", "core.hooksPath"],
+            capture_output=True, text=True,
+        )
+        if current.returncode != 0:
+            return "unset", None
+        value = current.stdout.strip()
+        return ("already" if value == hooks_path else "other"), value
+    except OSError:
+        return "no-repository", None
+
+
+def activate_hooks(target: Path, hooks_path: str):
+    result = subprocess.run(
+        ["git", "-C", str(target), "config", "--local", "core.hooksPath", hooks_path],
+        capture_output=True, text=True,
+    )
+    return result.returncode == 0, (result.stderr or result.stdout).strip()
+
+
+def local_hooks_path(target: Path):
+    result = subprocess.run(
+        ["git", "-C", str(target), "config", "--local", "--get", "core.hooksPath"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def deactivate_hooks(target: Path, hooks_path: str):
+    current = subprocess.run(
+        ["git", "-C", str(target), "config", "--local", "--get", "core.hooksPath"],
+        capture_output=True, text=True,
+    )
+    if current.returncode != 0 or current.stdout.strip() != hooks_path:
+        return False
+    result = subprocess.run(
+        ["git", "-C", str(target), "config", "--local", "--unset", "core.hooksPath"],
+        capture_output=True, text=True,
+    )
+    return result.returncode == 0
+
+
 def find_source_root(script_path: Path):
     for parent in script_path.resolve().parents:
         if (parent / "components" / "kit" / "manager.py").is_file():
@@ -193,6 +261,7 @@ def load_registry(source_root: Path) -> Registry:
     components = {}
     targets = {}
     seed_targets = {}
+    hook_dirs = {}
     revision = None
     for directory in sorted(root.iterdir()):
         if not directory.is_dir() or directory.name in SKIP_DIRECTORY_NAMES or directory.name.startswith("__"):
@@ -204,7 +273,7 @@ def load_registry(source_root: Path) -> Registry:
             raise KitError("cannot read component registry " + str(path) + ": " + str(exc)) from exc
         if not isinstance(entry, dict):
             raise KitError(str(path) + " must hold a JSON object")
-        allowed = {"id", "consequence", "prerequisites", "fragments", "install", "seed"}
+        allowed = {"id", "consequence", "prerequisites", "fragments", "install", "seed", "hooks"}
         if directory.name == "kit":
             allowed.add("revision")
             revision = entry.get("revision")
@@ -282,6 +351,17 @@ def load_registry(source_root: Path) -> Registry:
                     raise KitError("seed target " + repr(target) + " overlaps " + repr(claimed) + " claimed by " + owner)
             seed_targets[target] = component_id
             parsed_seeds.append(InstallEntry(source=source, target=target))
+        hooks_value = entry.get("hooks")
+        if hooks_value is not None:
+            if not isinstance(hooks_value, str) or not safe_relative(hooks_value):
+                raise KitError("component " + component_id + " has an unsafe 'hooks' path " + repr(hooks_value))
+            if installed_root_of(hooks_value) != ".agents/se":
+                raise KitError("component " + component_id + " hooks path must live under .agents/se")
+            if not any(item.target.startswith(hooks_value + "/") for item in parsed_entries):
+                raise KitError("component " + component_id + " hooks path " + repr(hooks_value) + " has no install target inside it")
+            if hook_dirs:
+                raise KitError("only one component may declare 'hooks'; already declared by " + next(iter(hook_dirs)))
+            hook_dirs[component_id] = hooks_value
         components[component_id] = Component(
             id=component_id, consequence=consequence, prerequisites=tuple(prerequisites),
             directory=directory, fragments=tuple(fragments), install=tuple(parsed_entries),
@@ -303,7 +383,7 @@ def load_registry(source_root: Path) -> Registry:
         component_id = ready[0]
         order.append(component_id)
         pending.remove(component_id)
-    registry = Registry(revision=revision, components=components, order=order)
+    registry = Registry(revision=revision, components=components, order=order, hooks=hook_dirs)
     expand_files(registry, order)
     return registry
 
@@ -1013,6 +1093,8 @@ def command_install(args, registry: Registry, source_root, removal=None) -> int:
     installed = [component_id for component_id in registry.order if component_id in set(
         (manifest.components if manifest is not None else []) + selected
     )]
+    hooks_path = selected_hooks_path(registry, installed)
+    hook_state, hook_current = git_hooks_state(target, hooks_path) if hooks_path else (None, None)
     records = {record["path"]: record for record in (manifest.files if manifest is not None else [])}
     for target_rel, data in rendered.items():
         records[target_rel] = {
@@ -1039,6 +1121,17 @@ def command_install(args, registry: Registry, source_root, removal=None) -> int:
         blocks=final_blocks,
     )
 
+    if hooks_path:
+        if hook_state == "unset":
+            print("hooks: set core.hooksPath to " + hooks_path)
+        elif hook_state == "already":
+            print("hooks: core.hooksPath already " + hooks_path)
+        elif hook_state == "other":
+            print("hooks: leave existing core.hooksPath " + repr(hook_current) + "; not " + hooks_path)
+        elif hook_state == "not-root":
+            print("hooks: not activated; target is not the repository root")
+        else:
+            print("hooks: not activated; target is not a Git work tree")
     if needs_gitignore:
         print("plan: create .gitignore with " + ", ".join(INSTALL_ROOTS))
     print("planned: " + str(len(writes)) + " file(s), " + str(block_changes) + " block(s)")
@@ -1063,6 +1156,12 @@ def command_install(args, registry: Registry, source_root, removal=None) -> int:
     if new_agents is not None:
         write_file(target, AGENTS_REL, new_agents.encode("utf-8"))
     write_file(target, MANIFEST_REL, manifest_text(new_manifest, registry).encode("utf-8"))
+    if hooks_path and hook_state == "unset":
+        activated, error = activate_hooks(target, hooks_path)
+        if activated:
+            print("activated: core.hooksPath=" + hooks_path)
+        else:
+            print("hooks: activation failed: " + error, file=sys.stderr)
     print("installed: " + str(len(writes)) + " file(s), " + str(block_changes) + " block(s)")
     return 0
 
@@ -1184,6 +1283,14 @@ def command_remove(args, source_root, registry) -> int:
         print_problems(prompts, "removal prompts")
         print("nothing deleted", file=sys.stderr)
         return 1
+    installed_hooks = selected_hooks_path(registry, manifest.components)
+    remaining = [component_id for component_id in manifest.components if component_id not in selected]
+    remaining_hooks = selected_hooks_path(registry, remaining)
+    remove_hooks = installed_hooks is not None and installed_hooks != remaining_hooks
+    if remove_hooks and local_hooks_path(target) == installed_hooks:
+        print("hooks: unset core.hooksPath (was " + installed_hooks + ")")
+    elif remove_hooks:
+        print("hooks: leave core.hooksPath (" + (local_hooks_path(target) or "unset") + ")")
     print("planned: delete " + str(len(deletes)) + " file(s), remove " + str(len(selected)) + " block(s)")
     if not args.apply:
         print("dry run: nothing deleted")
@@ -1191,6 +1298,8 @@ def command_remove(args, source_root, registry) -> int:
         print("  " + apply_hint(args, "remove", target, selected))
         return 0
     apply_removal(target, manifest, selected, deletes, blocks, existing_text, registry)
+    if remove_hooks and deactivate_hooks(target, installed_hooks):
+        print("deactivated: core.hooksPath")
     print("removed: " + str(len(deletes)) + " file(s), " + str(len(selected)) + " block(s)")
     return 0
 

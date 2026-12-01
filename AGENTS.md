@@ -1,7 +1,7 @@
 <!-- se-tools:begin component=git-practice -->
 ## Git practice
 
-- **Hooks are the gate.** Install the checked-in hooks once per clone and never hand-write `.git/hooks` entries; do not bypass one with `--no-verify` unless the human asks, then say which checks were skipped.
+- **Hooks are the gate.** The installer writes the shared gate hooks to `.agents/se/hooks/` and points `core.hooksPath` there when the clone has no hooks path; if another hook system already owns that setting, the installer leaves it, and that system must call the installed gates. A fresh clone with no hooks path runs `git config core.hooksPath .agents/se/hooks` once. Never hand-write `.git/hooks` entries; do not bypass a hook with `--no-verify` unless the human asks, then say which checks were skipped.
 - **Commit only the task.** Stage the paths the request needs; keep local state, run artifacts, generated helpers and probe output out of the commit; review the diff; keep one event per commit.
 - **Never push without explicit human approval.** Fetch and inspect freely, push only the approved ref, no force-push to a shared branch, and no push to an upstream without a separate approval.
 - **Agent commits carry an honest identity.** Take the author from the clone's `git config user.name` and `user.email`, make the automation account the committer and name it in a `Co-authored-by:` trailer; check `git show -s --format=fuller HEAD` and `git log -1 --format=%B` before pushing. Never present the automation as the author, and preserve other authors and trailers when replaying their commits.

@@ -31,7 +31,7 @@ The installed payload depends on the selected components:
 | `.agents/se/scripts/docs-consistency/` | The documentation-reference linter and the Docs-Reason gate. | `docs-consistency` |
 | `.agents/se/scripts/kit/manager.py` and `.agents/se/README.md` (with its `.zh.md` and `.i18n.yaml` siblings) | The installer copy and this adoption guide. | `kit` |
 | `.agents/skills/instruction-audit/` | The read-only instruction redundancy audit; it contributes no resident block. | `kit` |
-| `AGENTS.md` blocks | One marked block per selected component; `git-practice` contributes only this block. | all selected |
+| `AGENTS.md` blocks | One marked block per selected component; `git-practice` also installs the shared gate hooks. | all selected |
 
 The installed tree is generated. Authors edit the kit sources and regenerate it; a hand edit to a managed installed copy is overwritten by the next render and caught as drift. Seeded files are the exception: the installer writes them only when absent and never manages them afterwards, so editing one is legitimate.
 
@@ -41,7 +41,7 @@ Paths under `.agents/notes/` in instructions, validator roots, examples and temp
 
 Every component is optional. A repository installs exactly the components named with `--components`; there is no required core and no default selection, so nothing enters a repository unless its owners choose it. A prerequisite is a dependency, not a requirement: `bilingual-docs` and `process` need `records`, so selecting one requires selecting `records` in the same run or having it installed, but a repository that wants none of them is consistent.
 
-`records` owns the record layer: the record contract, note format, anchor convention, review checklist, record templates, the four `decision-*` skills, the validators and their tests. `process` owns the task layer: the class table, brief, flow, research and dispatch rules, evidence and acceptance, the pull-request template and the design skill; it requires `records`. `bilingual-docs` adds the pairing contract and makes the adopting repository pair its own in-scope documents; its gate runs on Python 3 with the standard library, and it requires `records`. `docs-consistency` adds the documentation-reference lint and the Docs-Reason gate; it installs a seeded configuration and no live hooks or CI workflow. `kit` installs the installer copy, the instruction-audit skill and this guide into the target, so the target keeps the installer and this guide; removal works from the target, while an update still runs from a kit checkout. `git-practice` carries the author's personal Git practice; it contributes one `AGENTS.md` block and no file. No component changes another's guarantees, and no selection is implied by another's presence.
+`records` owns the record layer: the record contract, note format, anchor convention, review checklist, record templates, the four `decision-*` skills, the validators and their tests. `process` owns the task layer: the class table, brief, flow, research and dispatch rules, evidence and acceptance, the pull-request template and the design skill; it requires `records`. `bilingual-docs` adds the pairing contract and makes the adopting repository pair its own in-scope documents; its gate runs on Python 3 with the standard library, and it requires `records`. `docs-consistency` adds the documentation-reference lint and the Docs-Reason gate; it installs a seeded configuration and no live hooks or CI workflow. `kit` installs the installer copy, the instruction-audit skill and this guide into the target, so the target keeps the installer and this guide; removal works from the target, while an update still runs from a kit checkout. `git-practice` installs the shared gate hooks under `.agents/se/hooks/` and points `core.hooksPath` at them when the clone has no other hooks path; it contributes one `AGENTS.md` block. No component changes another's guarantees, and no selection is implied by another's presence.
 
 ## Components
 
@@ -54,7 +54,7 @@ Each functional component owns its `components/<id>/registry.json`, declaring co
 | `bilingual-docs` | The bilingual pairing contract, translation rules, a consumer-owned terminology table and the optional pairing gate on Python 3 and the standard library. | `records` |
 | `docs-consistency` | A blocking documentation-reference linter and a Docs-Reason gate for mapped code changes, with a consumer-owned module map. | none |
 | `kit` | The installer, the install manifest protocol, the instruction-audit skill and this adoption guide for the installed tree. | none |
-| `git-practice` | The author's personal Git practice: checked-in hooks, task-only commits, approval-gated pushes, an honest agent identity and secret hygiene. | none |
+| `git-practice` | The author's personal Git practice: installed and activated gate hooks, task-only commits, approval-gated pushes, an honest agent identity and secret hygiene. | none |
 
 ## Prerequisites
 
@@ -125,7 +125,7 @@ git -C ../svc commit -m "chore: adopt the development kit"
 2. Apply the installation; the installer writes the payload and `.agents/se/install-manifest.json`, and creates `AGENTS.md` because the repository has none.
 3. Commit the installed tree, the `AGENTS.md` blocks and the manifest together, so adoption is one reviewable change.
 4. Create the repository's own decision tree with the installed templates, starting from the proposed lifecycle; the kit imports no decision history.
-5. Wire the installed validators into the repository's hook or CI in the gate order the `records` block states, and commit the wiring.
+5. The `git-practice` component installs the shared gate hooks and activates them when the clone has no other hooks path; if it already uses another hook system, wire the installed gates there. Commit the hook files with the installed tree, and run the one-line `core.hooksPath` activation after a fresh clone.
 6. Add more components in later installation runs, and the optional plugin in the DSH profile, not in the repository.
 
 ## Walkthrough: an existing repository
@@ -145,7 +145,7 @@ The manifest at `.agents/se/install-manifest.json` records the installation exac
 
 ```json
 {
-  "kit_revision": "2026-11-27.1",
+  "kit_revision": "2026-12-01.1",
   "components": ["records"],
   "mode": "tracked",
   "agents_md_created": true,
