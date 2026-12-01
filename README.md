@@ -12,11 +12,7 @@ dsh-attentive is a presence-aware notification plugin for DeepSeek Harness.
 
 ### The `notify` agent tool
 
-The lead in an agent team, or the default model, can call the `notify` agent tool to choose the reminder's content and type:
-
-```jsonc
-{ "title": "Reindex complete", "body": "4,210 files in 38 seconds.", "level": "success", "sound": true }
-```
+The lead in an agent team, or the default model, can call the `notify` agent tool to choose the reminder's content and type, for example `{ "title": "Reindex complete", "body": "4,210 files in 38 seconds.", "level": "success", "sound": true }`.
 
 > Because this is a tool call, the model may forget to use it; `turn/end` then fires a fallback reminder, with the current turn summary as the title and the first sentence of the model's reply as the body.
 
@@ -30,9 +26,17 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 ## 3. Install
 
+### Let DSH install it
+
+Send this to DSH:
+
+> Install the dsh-attentive plugin into the current profile: add it as a git dependency from github:LianyeSheng/dsh-attentive, approve the package's build script, then restart DSH and refresh the page when it is done.
+
+DSH asks you to approve the build script first; only agree if you trust this repository.
+
 ### With the dsh CLI
 
-The repository can also be installed as a git dependency of a profile. pnpm identifies a git-hosted package as `name@<resolved tarball URL>`, so approving a bare package name does not clear the build gate; the snippet resolves the branch head, approves exactly that key and then installs the same commit:
+Pre-approve the build script for the resolved commit, then install that same commit:
 
 ```sh
 sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
@@ -41,11 +45,11 @@ mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/we
 dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
 ```
 
-Replace `web` with the profile you use. The approval lets the git install run the package's `prepare` build on the first try, which pnpm 10 and newer block otherwise. If pnpm still rejects the key, it prints the exact one to use — swap that in. If you would rather not grant build permission, build the checkout yourself as described below.
+Replace `web` with the profile you use. If pnpm reports a key mismatch, it prints the exact key to use — swap that in. If you would rather not grant build permission, build the checkout yourself as described below.
 
-### From GitHub
+### From a source checkout
 
-The plugin is not distributed through npm; clone the repository from GitHub and install it locally. Requires Git, Node 22 or newer and pnpm:
+Clone the repository from GitHub and install it locally. Requires Git, Node 22 or newer and pnpm:
 
 ```sh
 git clone https://github.com/LianyeSheng/dsh-attentive.git

@@ -15,8 +15,8 @@
   en: df2f062396726f80
   zh: 088cf8e3087ade0c
 /dsh-attentive/2-core-features/the-notify-agent-tool:
-  en: e17de2c73e5403b9
-  zh: 943f27ab95176937
+  en: 41136a1c819ba277
+  zh: 20243b3bce0a7db5
 /dsh-attentive/2-core-features/timely-reminders:
   en: 4b497310562a280b
   zh: 899442e68dd0a9b7
@@ -26,12 +26,15 @@
 /dsh-attentive/3-install:
   en: 9d35f887329ffbb5
   zh: 52d66d8e0c64c347
+/dsh-attentive/3-install/let-dsh-install-it:
+  en: 88c164efdef6733e
+  zh: 065e16c3166e820a
 /dsh-attentive/3-install/with-the-dsh-cli:
-  en: 69a357584553fd7e
-  zh: 1d53e4ebbc2a05a4
-/dsh-attentive/3-install/from-github:
-  en: c8c25f9ce7ef604c
-  zh: e42582d54add55ef
+  en: a09913779b817fd1
+  zh: ad556cd698131bc5
+/dsh-attentive/3-install/from-a-source-checkout:
+  en: 185838b858937a64
+  zh: 22be2d8ada2a6876
 /dsh-attentive/3-install/platform-requirements:
   en: 8bc29006b489a70e
   zh: 929d708768d1345f

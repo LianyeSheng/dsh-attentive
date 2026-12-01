@@ -12,11 +12,7 @@ dsh-attentive 是一款具有感知能力的 DeepSeek Harness（下称 DSH） �
 
 ### `notify` Agent 工具
 
-“智能体团队协作”中的 lead 角色或默认的模型都可以调用 `notify` Agent 工具并选择提醒内容和提醒类型：
-
-```jsonc
-{ "title": "Reindex complete", "body": "4,210 files in 38 seconds.", "level": "success", "sound": true }
-```
+“智能体团队协作”中的 lead 角色或默认的模型都可以调用 `notify` Agent 工具并选择提醒内容和提醒类型，例如 `{ "title": "重建索引已完成", "body": "4210 个文件共 38 秒。", "level": "success", "sound": true }`。
 
 > 由于是工具调用类型，所以会遇见 LLM 忘记使用该工具的情况，此时由 `turn/end` 自动触发提醒：标题为当前轮次简介，正文为 LLM 的首句回复。
 
@@ -30,9 +26,17 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 ## 3. 安装
 
+### 让 DSH 安装
+
+把下面的文本发送给 DSH：
+
+> 请把 dsh-attentive 装进当前 profile：从 github:LianyeSheng/dsh-attentive 安装这个插件，允许它执行 prepare 构建脚本，装好后重启 DSH 并刷新页面。
+
+DSH 会先请你确认构建脚本权限；只在你信任这个仓库时同意。
+
 ### 用 dsh 指令安装
 
-也可以把仓库作为 profile 的 git 依赖安装。pnpm 用 `包名@解析后的 tarball URL` 标识 git 包，只写包名过不了构建门禁，所以下面先解析分支头提交、把同一个键写进 allowBuilds，再用这个提交安装：
+先预授权这个提交的构建脚本，再按同一个提交安装：
 
 ```sh
 sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
@@ -41,11 +45,11 @@ mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/we
 dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
 ```
 
-把 `web` 换成你实际使用的 profile 名。预先允许之后，git 安装第一次就能跑通包里的 `prepare` 构建；否则 pnpm 10 及以后会拦下。若 pnpm 仍提示键不匹配，它会把确切的键打印出来，换成那个即可。不想授予构建权限，就按下面的方式自己构建检出目录。
+把 `web` 换成你实际使用的 profile 名。若 pnpm 提示键不匹配，它会把确切的键打印出来，换成那个即可。不想授予构建权限，就按下面的方式自己构建检出目录。
 
-### 从 GitHub 安装
+### 从源码构建安装
 
-目前不通过 npm 分发，请从 GitHub 克隆到本地安装。需要 Git、Node 22 或更新版本，以及 pnpm：
+从 GitHub 克隆到本地安装。需要 Git、Node 22 或更新版本，以及 pnpm：
 
 ```sh
 git clone https://github.com/LianyeSheng/dsh-attentive.git
