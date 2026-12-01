@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/configuration-reference:
+  en: 59bec2145c899e69
+  zh: a73dc6e0cb4b52bb
+/configuration-reference/1-resolution-rules:
+  en: f584622bf669806e
+  zh: 531de97019441619
+/configuration-reference/2-all-37-settings:
+  en: b4968ef09e8741ad
+  zh: b480f65ed4a44490
+/configuration-reference/3-volatile-semantics:
+  en: 0bc230f20f967bb1
+  zh: 918601ca2453674b
+/configuration-reference/4-the-connector-channel-feishusend-feishutarget:
+  en: 491d3f10b05ca08f
+  zh: 45d7390c5f54cdfe
+/configuration-reference/5-presencewindowms-and-activityholdms:
+  en: 5b1a61b1eab46d8c
+  zh: ec4d5ef382656df4
+/configuration-reference/6-common-combinations:
+  en: a9d036903970b18a
+  zh: 3c0ecd87fe60a129
+/configuration-reference/7-quick-reference-how-a-change-takes-effect:
+  en: 92df9778f67abff2
+  zh: f2f8cb76d76f63fb

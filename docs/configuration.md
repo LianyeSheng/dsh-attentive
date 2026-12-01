@@ -1,93 +1,95 @@
-# 配置参考
+# Configuration reference
 
-这份文件回答：插件有哪些配置项、默认值是什么、哪些能在详情页直接改、volatile 到底意味着什么，以及常见目标该改哪几个键。所有默认值以 `src/config.ts` 的 `DEFAULTS` 为准；写完后务必对照该对象核对一次。
+English | [中文](/docs/configuration.zh.md)
 
-## 1. 解析规则
+This document answers: which settings the plugin has, what their defaults are, which ones can be changed directly on the detail page, what volatile really means, and which keys to change for common goals. Every default is defined by `DEFAULTS` in `src/config.ts`; after writing, always check once against that object.
 
-- 所有键都可省略；插件行 `config` 里未知的键被忽略，类型不对的值退回默认值，激活不会因为一行配置失败。
-- 只做三种类型检查：布尔、有限非负数字、字符串。**不做** schema 的 `min/max/union` 校验；`presenceWindowMs: 20`、`volume: 2`、`language: 'fr'` 都能通过解析，由使用方分别解释。
-- `config` 为 `null`、数组或非对象时等价于全默认。
-- 详细实现与失败模式见 `docs/modules.md` 的 `config.ts` 一节。
+## 1. Resolution rules
 
-## 2. 完整 37 项
+- Every key is optional; unknown keys in the plugin row's `config` are ignored, a value of the wrong type falls back to the default, and activation never fails because of one line of configuration.
+- Only three type checks are performed: boolean, finite non-negative number, string. The schema's `min/max/union` validation is **not** done; `presenceWindowMs: 20`, `volume: 2` and `language: 'fr'` all resolve, and each consumer interprets them in its own way.
+- A `config` that is `null`, an array, or not an object is equivalent to all defaults.
+- For the implementation and its failure modes, see the `config.ts` section of `docs/modules.md`.
 
-「volatile」= 字段在 `Config` 里声明 `.volatile()`，稳定引用原地更新；「面板」= 详情页四组控件里可改。两者恰好是同一组 14 项。
+## 2. All 37 settings
 
-| 键 | 默认值 | 说明 | volatile | 面板 |
+"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 14 settings.
+
+| Key | Default | Description | volatile | Panel |
 | --- | --- | --- | --- | --- |
-| `enabled` | `true` | 总开关；关掉后不弹也不响。activation 时生效 | 否 | 不可 |
-| `notifyOnCompleted` | `true` | 正常结束的自动兜底是否通知；排队消息不受它限制 | 是 | 可 |
-| `notifyOnError` | `true` | 报错的自动兜底是否通知 | 是 | 可 |
-| `notifyOnAttention` | `true` | `blocked`/`max-tokens`、审批、提问是否通知；置 false 时审批/提问也不消费队列 | 是 | 可 |
-| `notifyOnAborted` | `false` | 手动中断（`aborted`）是否通知；该 outcome 的正文为空 | 是 | 可 |
-| `leadOnly` | `true` | 只允许 lead 通知：成员回合跳过、工具从成员工具栏摘除、guard 拦截 | 否 | 不可 |
-| `minTurnMs` | `0` | 正常结束的自动兜底在回合短于该毫秒数时不发；失败/阻塞/超长和排队消息不受限 | 是 | 可 |
-| `command` | `notify-send` | 仅 Linux：通知可执行文件（名字或绝对路径，不接受参数） | 否 | 不可 |
-| `appName` | `DeepSeek Harness` | 应用名；Linux `-a`，macOS `subtitle`，Windows 忽略 | 否 | 不可 |
-| `urgency` | `normal` | 仅 Linux：`low`/`normal`/`critical`，原样交给 `notify-send -u` | 否 | 不可 |
-| `timeoutMs` | `8000` | Linux `-t` 的毫秒数；Windows 只用于托盘气泡；macOS 忽略 | 否 | 不可 |
-| `titleCompleted` | `''` | 固定完成标题；空 = 用 Session 标题 | 否 | 不可 |
-| `titleError` | `''` | 固定报错标题；空 = 用 Session 标题 | 否 | 不可 |
-| `titleAttention` | `''` | 固定阻塞/超长/中断标题；审批/提问不用它 | 否 | 不可 |
-| `icon` | `icons/ok.png` | 仅 Linux：完成图标；相对插件包目录，或绝对路径/`~/`/主题名 | 否 | 不可 |
-| `iconError` | `icons/error.png` | 仅 Linux：报错图标；解析失败退回 `icon` | 否 | 不可 |
-| `iconAttention` | `icons/attention.png` | 仅 Linux：等待/阻塞图标；解析失败退回 `icon` | 否 | 不可 |
-| `sound` | `sounds/bounce.ogg` | 完成音效；空或文件缺失 = 静音 | 否 | 不可 |
-| `soundAttention` | `sounds/spring.ogg` | 等待/阻塞/审批/提问音效 | 否 | 不可 |
-| `soundError` | `sounds/fail.ogg` | 报错音效；空或缺失退回 `soundAttention` | 否 | 不可 |
-| `volume` | `0.85` | 0–1；Linux/macOS 映射到播放器，Windows 忽略；详情页显示 0–100% | 是 | 可 |
-| `player` | `''` | 仅 Linux：播放器命令；空则探测 `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | 否 | 不可 |
-| `respectDnd` | `true` | 勿扰时只静音、弹窗照发；false 则完全不探测勿扰 | 是 | 可 |
-| `dndCommand` | `''` | 仅 Linux：替换勿扰探测**可执行文件**；空用内置 quickshell 探测 | 否 | 不可 |
-| `feishuSend` | `false` | 打开后，每条已决定发送的通知再通过飞书连接器发一份；桌面与飞书互不影响 | 是 | 可 |
-| `feishuTarget` | `''` | 飞书接收者：`oc_…` 群聊、`ou_…` 用户，空 = 发给当前登录账号本人 | 是 | 可 |
-| `tool` | `true` | 是否注册 `notify` 工具；关掉时指导语也一起消失（见提示词） | 否 | 不可 |
-| `guidance` | `true` | 是否注入常驻调用策略和每回合决策提醒；还要求 `tool: true` | 否 | 不可 |
-| `watchPresence` | `true` | 是否订阅并应用 presence；false 时心跳流不订阅，通知永不被 presence 拦 | 否 | 不可 |
-| `suppressWhileChildrenRun` | `true` | 回合结束时若还有子代在跑，自动兜底静音；排队消息照发 | 是 | 可 |
-| `presenceWindowMs` | `1500` | Host 心跳有效期（毫秒）；客户端每 1 秒上报一次 | 是 | 可 |
-| `activityHoldMs` | `30000` | 浏览器活动保持窗口（毫秒）；Host 不读，客户端每拍现读 | 是 | 可 |
-| `debugPresence` | `false` | 仅页面：详情页开发者区显示实时心跳判定；Host 不读 | 是 | 可 |
-| `labelMaxChars` | `40` | Session 标题（含首个 prompt 回退）最多保留多少字 | 否 | 不可 |
-| `detailMaxChars` | `180` | 自动正文、错误信息、问题、审批原因的截断长度；固定的阻塞/超长文案本身很短，不经过它 | 否 | 不可 |
-| `debugLog` | `''` | 非空时每个事件追加一行 JSON；空 = 不写 | 否 | 不可 |
-| `language` | `auto` | 插件自己写的文字语言：`auto` 跟 DSH，`zh`/`en` 强压 | 是 | 可 |
+| `enabled` | `true` | Master switch; when off, nothing pops and nothing sounds. Takes effect at activation | no | no |
+| `notifyOnCompleted` | `true` | Whether the automatic fallback for a normal completion notifies; queued messages are not limited by it | yes | yes |
+| `notifyOnError` | `true` | Whether the automatic fallback for an error notifies | yes | yes |
+| `notifyOnAttention` | `true` | Whether `blocked`/`max-tokens`, approvals and questions notify; when false, approvals and questions do not consume the queue either | yes | yes |
+| `notifyOnAborted` | `false` | Whether a manual interrupt (`aborted`) notifies; the body for that outcome is empty | yes | yes |
+| `leadOnly` | `true` | Only the lead may notify: member turns are skipped, the tool is removed from member toolbars, and the guard blocks it | no | no |
+| `minTurnMs` | `0` | The automatic fallback for a normal completion is not sent when the turn is shorter than this many milliseconds; failures, blocks, max-tokens and queued messages are not limited | yes | yes |
+| `command` | `notify-send` | Linux only: the notification executable (a name or an absolute path; arguments are not accepted) | no | no |
+| `appName` | `DeepSeek Harness` | Application name; Linux `-a`, macOS `subtitle`, ignored on Windows | no | no |
+| `urgency` | `normal` | Linux only: `low`/`normal`/`critical`, passed to `notify-send -u` as-is | no | no |
+| `timeoutMs` | `8000` | Milliseconds for Linux `-t`; on Windows it only applies to tray balloons; ignored on macOS | no | no |
+| `titleCompleted` | `''` | Fixed completion title; empty = use the session title | no | no |
+| `titleError` | `''` | Fixed error title; empty = use the session title | no | no |
+| `titleAttention` | `''` | Fixed title for blocked/max-tokens/interrupt; approvals and questions do not use it | no | no |
+| `icon` | `icons/ok.png` | Linux only: the completion icon; relative to the plugin package directory, or an absolute path/`~/`/theme name | no | no |
+| `iconError` | `icons/error.png` | Linux only: the error icon; falls back to `icon` when it cannot be resolved | no | no |
+| `iconAttention` | `icons/attention.png` | Linux only: the waiting/blocked icon; falls back to `icon` when it cannot be resolved | no | no |
+| `sound` | `sounds/bounce.ogg` | Completion sound; empty or a missing file = silent | no | no |
+| `soundAttention` | `sounds/spring.ogg` | Waiting/blocked/approval/question sound | no | no |
+| `soundError` | `sounds/fail.ogg` | Error sound; empty or missing falls back to `soundAttention` | no | no |
+| `volume` | `0.85` | 0–1; mapped to the player on Linux/macOS, ignored on Windows; the detail page shows 0–100% | yes | yes |
+| `player` | `''` | Linux only: the player command; when empty, probes `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | no | no |
+| `respectDnd` | `true` | Under Do Not Disturb only the sound is muted and the popup still fires; when false, Do Not Disturb is not probed at all | yes | yes |
+| `dndCommand` | `''` | Linux only: replaces the Do Not Disturb probe **executable**; empty uses the built-in quickshell probe | no | no |
+| `feishuSend` | `false` | When on, every notification already decided to be sent is also sent once through the Feishu connector; desktop and Feishu do not affect each other | yes | yes |
+| `feishuTarget` | `''` | Feishu recipient: `oc_…` a group chat, `ou_…` a user; empty = send to the currently signed-in account itself | yes | yes |
+| `tool` | `true` | Whether to register the `notify` tool; when off, the guidance disappears with it (see the prompt) | no | no |
+| `guidance` | `true` | Whether to inject the resident invocation policy and the per-turn decision reminder; also requires `tool: true` | no | no |
+| `watchPresence` | `true` | Whether to subscribe to and apply presence; when false, the heartbeat stream is not subscribed and notifications are never blocked by presence | no | no |
+| `suppressWhileChildrenRun` | `true` | When a turn ends with children still running, the automatic fallback is muted; queued messages are still sent | yes | yes |
+| `presenceWindowMs` | `1500` | Host heartbeat validity in milliseconds; the client reports once per second | yes | yes |
+| `activityHoldMs` | `30000` | Browser activity hold window in milliseconds; the Host does not read it, the client reads it fresh on every tick | yes | yes |
+| `debugPresence` | `false` | Page only: shows the live heartbeat verdict in the detail page's developer area; the Host does not read it | yes | yes |
+| `labelMaxChars` | `40` | How many characters of the session title to keep at most (including the fallback to the first prompt) | no | no |
+| `detailMaxChars` | `180` | Truncation length for automatic bodies, error messages, questions and approval reasons; the fixed blocked/max-tokens copy is itself very short and does not pass through it | no | no |
+| `debugLog` | `''` | When non-empty, appends one JSON line per event; empty = write nothing | no | no |
+| `language` | `auto` | Language of the text the plugin writes itself: `auto` follows DSH, `zh`/`en` force it | yes | yes |
 
-## 3. volatile 语义
+## 3. volatile semantics
 
-14 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`minTurnMs`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
+The 14 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `minTurnMs`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
 
-- **为什么只有这 14 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
-- **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
-- **写了为什么有时像没生效**：不是 volatile 的字段（`enabled`、`command`、`icon*`、`debugLog` 等）在 activation 时定型，改配置后要重载插件；`enabled` 虽然总开关但不在 `Config` 里，面板根本没有这个控件。`watchPresence`、`leadOnly`、`tool`、`guidance` 也是 activation 时决定。
-- **一个例外**：`notify` 工具的 transcript 回执用 apply 时捕获的 `options`，所以面板改 `language` 后，弹窗和面板文字立即变，工具回执仍说旧语言，直到插件重载。
-- **schema 只管面板写入**：`presenceWindowMs` 的 `min(1000).max(60000)`、`activityHoldMs` 的 `min(3000).max(600000)`、`language` 的 union 是设置表单的约束；手写 `config` 绕过它们，只受 `resolveOptions` 的有限非负数字检查。
+- **Why only these 14 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
+- **Why a write takes effect immediately**: the settings service writes the new value into the profile's settings document and updates the plugin row's volatile reference; the Host re-resolves it through `options.current()` on every decision, and the client receives the pushed `SyncedConfigRef`. Neither a plugin reload nor a page refresh is needed.
+- **Why a write sometimes seems to have no effect**: fields that are not volatile (`enabled`, `command`, `icon*`, `debugLog` and so on) are fixed at activation, so a configuration change needs a plugin reload; `enabled` is the master switch but is not in `Config`, so the panel has no such control at all. `watchPresence`, `leadOnly`, `tool` and `guidance` are also decided at activation.
+- **One exception**: the `notify` tool's transcript receipt uses the `options` captured at apply time, so after the panel changes `language` the popup and panel text change immediately, while the tool receipt still speaks the old language until the plugin reloads.
+- **The schema governs panel writes only**: the `min(1000).max(60000)` on `presenceWindowMs`, the `min(3000).max(600000)` on `activityHoldMs` and the union on `language` are constraints on the settings form; a hand-written `config` bypasses them and is subject only to the finite non-negative number check in `resolveOptions`.
 
-## 4. 连接器通道（`feishuSend` / `feishuTarget`）
+## 4. The connector channel (`feishuSend` / `feishuTarget`)
 
-`feishuSend: true` 时，每条**已经通过 presence 门禁**的通知会额外交给飞书通道：桌面弹窗照发，飞书再发一份。两条通道互不等待，飞书失败只写 `connector-failed`/`connector-skipped` 日志，不影响桌面。`feishuTarget` 为空时发给 `lark-cli auth status` 探测到的登录账号；`oc_…` 是群聊，`ou_…` 或其它非空值是用户 open id。
+With `feishuSend: true`, every notification that **has already passed the presence gate** is additionally handed to the Feishu channel: the desktop popup still fires and Feishu sends one more copy. The two channels do not wait for each other, and a Feishu failure only writes `connector-failed`/`connector-skipped` logs without affecting the desktop. When `feishuTarget` is empty, the notification goes to the signed-in account detected by `lark-cli auth status`; `oc_…` is a group chat, and `ou_…` or any other non-empty value is a user open id.
 
-- 通道使用 `@deepseek-ai/dsh-feishu` 已安装并登录的 `lark-cli`；账号探测 30 秒缓存，首次发送时才探测。机器上没有 CLI 或没有登录不会让插件报错，只会跳过。
-- 详情页面板的「连接器」分组只在当前 DSH 有 `connectorAccounts` 服务、飞书连接器已安装且 `phase === 'connected'` 时让开关可动；直接在 `config` 里写 `feishuSend: true` 会绕过这个界面门控，Host 仍会尝试发送并如实记日志。
+- The channel uses the `lark-cli` that `@deepseek-ai/dsh-feishu` installed and signed in; the account probe is cached for 30 seconds and only runs on the first send. A machine without the CLI or without a sign-in does not make the plugin error out; it only skips.
+- The "Connectors" group in the detail-page panel only enables its switch when the current DSH has the `connectorAccounts` service, the Feishu connector is installed, and `phase === 'connected'`; writing `feishuSend: true` directly in `config` bypasses this UI gating, and the Host still tries to send and logs truthfully.
 
-## 5. `presenceWindowMs` 与 `activityHoldMs`
+## 5. `presenceWindowMs` and `activityHoldMs`
 
-| 项 | schema 范围 | 面板导轨 | 谁读 |
+| Item | schema range | Panel track | Read by |
 | --- | --- | --- | --- |
-| `presenceWindowMs` | 1000–60000 ms | 1–10 秒，step 0.5 | Host 每次 `watching()` 判定 |
-| `activityHoldMs` | 3000–600000 ms | 3–600 秒，step 1 | 客户端每拍 `compute()` |
+| `presenceWindowMs` | 1000–60000 ms | 1–10 s, step 0.5 | the Host, on every `watching()` decision |
+| `activityHoldMs` | 3000–600000 ms | 3–600 s, step 1 | the client, on every tick's `compute()` |
 
-`presenceWindowMs` 的 schema 上限是 60 秒，但面板默认导轨只到 10 秒。这不是两套真相，而是同一字段的两个不同约束：
+The schema cap for `presenceWindowMs` is 60 seconds, but the panel's default track only reaches 10 seconds. These are not two sources of truth but two different constraints on the same field:
 
-- 面板的 `uiFromStored` 只夹最小值、不夹最大值；行的 `max` 用 `Math.max(导轨上限, 当前值)`，所以配置文件里写成 30 秒时，页面会显示 30 秒并把导轨扩到 30 秒。
-- 但从默认 1.5 秒出发，拖动最多只能到 10 秒；要设 10 秒以上只能改插件行 `config`（改的是 volatile 字段，重载一次后生效），之后面板会如实显示并允许往下拖。
-- 为什么默认这么窄：1 秒心跳 + 1.5 秒默认窗口是常用区间，更长的 Host 容忍窗口更适合写在配置里当一次性设置。读文档时不要把 schema 上限当成面板能拖到的范围。
+- The panel's `uiFromStored` clamps only the minimum, not the maximum; the row's `max` uses `Math.max(track cap, current value)`, so when the configuration file says 30 seconds, the page shows 30 seconds and widens the track to 30 seconds.
+- Starting from the default 1.5 seconds, however, dragging can reach 10 seconds at most; to set more than 10 seconds you must edit the plugin row's `config` (this changes a volatile field, so it takes effect after one reload), after which the panel shows it truthfully and allows dragging back down.
+- Why the default is so narrow: a 1-second heartbeat plus a 1.5-second default window is the common interval, and a longer Host tolerance window is better written into the configuration as a one-off setting. When reading this document, do not take the schema cap for the range the panel can drag to.
 
-`activityHoldMs` 是“页面自己还愿不愿意上报”，`presenceWindowMs` 是“Host 还愿不愿意相信上一次上报”。前者过期后客户端停拍，后者过期后 Host 判离开；两者不要混用。
+`activityHoldMs` is "whether the page still wants to report at all", and `presenceWindowMs` is "whether the Host still wants to trust the last report". Once the former expires the client stops its ticks; once the latter expires the Host decides you are away; do not mix the two up.
 
-## 6. 常见组合
+## 6. Common combinations
 
-**只看错误和需要我处理的事**
+**Only errors and things I have to handle**
 
 ```yaml
 notifyOnCompleted: false
@@ -96,25 +98,25 @@ notifyOnAttention: true
 notifyOnAborted: false
 ```
 
-正常结束不再自动弹；lead 仍可通过 `notify` 工具主动说话（排队消息不受 `notifyOnCompleted` 限制）。
+Normal completions no longer pop on their own; the lead can still speak up through the `notify` tool (queued messages are not limited by `notifyOnCompleted`).
 
-**离开一分钟以上才叫我**
+**Only call me when I have been away for more than a minute**
 
 ```yaml
 activityHoldMs: 60000
 ```
 
-注意改的是 `activityHoldMs`，不是 `presenceWindowMs`。前者让页面在最后一次交互后继续上报一分钟；后者只决定 Host 容忍多久的静默心跳，调大它会让“页面已经关了”也更久才判离开。
+Note that this changes `activityHoldMs`, not `presenceWindowMs`. The former keeps the page reporting for a minute after the last interaction; the latter only decides how long a silent heartbeat is tolerated by the Host, and raising it also makes "the page is already closed" take longer to count as away.
 
-**纯阅读时不要被弹窗打断**
+**Do not get interrupted by popups while only reading**
 
 ```yaml
 activityHoldMs: 300000
 ```
 
-五分钟不碰鼠标也算在看。反过来，`watchPresence: false` 不是“不要弹”，而是“完全不判断、永远弹”，别用反。
+Five minutes without touching the mouse still counts as watching. Conversely, `watchPresence: false` is not "do not pop" but "never judge at all, always pop", so do not get it backwards.
 
-**只要弹窗、不要声音**
+**Popups only, no sound**
 
 ```yaml
 sound: ''
@@ -122,26 +124,26 @@ soundAttention: ''
 soundError: ''
 ```
 
-`respectDnd` 只影响声音，不影响弹窗；`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn。`soundError` 为空时会回退 `soundAttention`，所以三个都要清。
+`respectDnd` affects only the sound, not the popup; `volume: 0` still spawns the player, and only an empty path truly does not spawn one. When `soundError` is empty it falls back to `soundAttention`, so all three must be cleared.
 
-**离开电脑也想收到**：`feishuSend: true`、`feishuTarget: ''`；先确认飞书连接器已授权，接收者留空就发给登录账号本人。
+**Still receive them while away from the computer**: `feishuSend: true`, `feishuTarget: ''`; first confirm the Feishu connector is authorized, and an empty recipient sends to the signed-in account itself.
 
-**调试 presence**
+**Debugging presence**
 
 ```yaml
 debugLog: /tmp/dsh-attentive.log
 debugPresence: true
 ```
 
-前者让 Host 每个决策写一行 JSON（事件表见 `docs/modules.md`），后者在详情页开发者区显示实时判定；两个可以独立使用。
+The former makes the Host write one JSON line per decision (for the event table see `docs/modules.md`), and the latter shows the live verdict in the detail page's developer area; the two can be used independently.
 
-## 7. 生效方式速查
+## 7. Quick reference: how a change takes effect
 
-| 改动 | 生效方式 |
+| Change | How it takes effect |
 | --- | --- |
-| 面板里的 14 项 | 立即，不重载插件、不刷新页面 |
-| 直接改插件行 `config` | 重载插件后生效；若改的是 14 个 volatile 字段且经 settings 服务写入，则原地生效 |
-| 其余 23 项 | 重载插件后生效；其中 `command`/`player`/`dndCommand`/`icon*`/`sound*` 等资产类在重载后的下一次投递时用新值 |
-| `enabled: false` | 重载后完全不弹；重新启用也要重载 |
+| The 14 settings in the panel | Immediately, with no plugin reload and no page refresh |
+| Editing the plugin row's `config` directly | Takes effect after a plugin reload; if the change touches the 14 volatile fields and is written through the settings service, it takes effect in place |
+| The remaining 23 settings | Take effect after a plugin reload; among them the asset-like ones such as `command`/`player`/`dndCommand`/`icon*`/`sound*` use the new value on the next delivery after the reload |
+| `enabled: false` | After a reload nothing pops at all; re-enabling also needs a reload |
 
-下一份：`docs/development.md` 给出构建、测试、扩展和发布流程。
+Next: `docs/development.md` covers the build, test, extension and release workflows.
