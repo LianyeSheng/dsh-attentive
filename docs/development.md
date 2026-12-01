@@ -1,120 +1,122 @@
-# 开发流程
+# Development workflow
 
-这份文件回答：本地怎样构建、类型检查和跑测试；六类测试各自伪造了什么；加配置项、文案、面板控件、平台后端时按什么顺序改哪些文件；以及发布前要核对什么。它假设你已经读过 `docs/modules.md` 的模块边界。
+English | [中文](/docs/development.zh.md)
 
-## 1. 环境与命令
+This document answers: how to build, type-check and run tests locally; what each of the six test files fakes; which files to change and in what order when adding a configuration option, some copy, a panel control or a desktop backend; and what to check before releasing. It assumes you have already read the module boundaries in `docs/modules.md`.
 
-要求 Node ≥ 22（`package.json` 的 `engines.node`）、pnpm。测试不依赖真实桌面，但 `plugin.test.js` 会 spawn 真实的本机命令来证明 argv 与日志接线。
+## 1. Environment and commands
 
-| 命令 | 作用 |
+Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do not depend on a real desktop, but `plugin.test.js` spawns real local commands to prove the argv and logging wiring.
+
+| Command | Purpose |
 | --- | --- |
-| `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json` → `dist/`（Host + 单文件 client） |
-| `pnpm run typecheck` | 同一套编译，加 `--noEmit`，不写 `dist/` |
-| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **223 项全过** |
-| `node --test test/` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
-| `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
-| `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
+| `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
+| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json` → `dist/` (the Host plus a single-file client) |
+| `pnpm run typecheck` | The same compilation with `--noEmit`, writing no `dist/` |
+| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 223 pass** |
+| `node --test test/` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
+| `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
+| `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |
 
-`test/platform.test.js` 直接 `import ../src/platform/*.ts`，依赖 Node 的类型剥离；Node 22.18 之前需要显式 `--experimental-strip-types`，本机 Node 26 默认开启。
+`test/platform.test.js` uses a direct `import ../src/platform/*.ts` and relies on Node's type stripping; before Node 22.18 this needs an explicit `--experimental-strip-types`, while Node 26 on this machine enables it by default.
 
-## 2. 测试策略
+## 2. Test strategy
 
-| 文件 | 项数 | 测什么 | 怎样伪造 DSH / 桌面 |
+| File | Cases | What it tests | How DSH / the desktop is faked |
 | --- | --- | --- | --- |
-| `plugin.test.js` | 68 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
-| `client.test.js` | 42 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
-| `platform.test.js` | 39 | macOS/Windows 纯 argv/脚本构造、真实 spawn 路径、DND、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript, defaults, afplay })` 指过去；不碰真实桌面 |
-| `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
-| `notify.test.js` | 30 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、DND 输出、`LEVELS`、指导语 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
-| `i18n.test.js` | 19 | 语言归一化、优先级、两份 copy、偏好探针顺序、1 秒缓存 | 假 `clientModules`/`settings` 对象；不需要 DSH |
+| `plugin.test.js` | 68 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); a real spawn of `true` as the notifier/player; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
+| `client.test.js` | 42 | The heartbeat store, the per-second mark, the four panel groups, settings writes, connector gating, teardown | Fake `window`/`document`/`__ModuleLoader__`; fake `Date.now`/`setInterval`; a fake React render tree; three `settings` modes; a fake `connectorAccounts` stream |
+| `platform.test.js` | 39 | Pure macOS/Windows argv and script construction, real spawn paths, DND, dispose | `mkdtempSync` writes a `/bin/sh` fake executable; `createDarwinBackend({ osascript, defaults, afplay })` points at it; never touches the real desktop |
+| `connector.test.js` | 24 | Feishu CLI discovery, `auth status` parsing, argv, text truncation, probe caching/concurrency, send failures, dispose | Injects `run`/`resolveCli`/`cli`; fakes an `@larksuite/cli` package and a fake CLI in a temporary directory |
+| `notify.test.js` | 30 | Pure functions: `resolveOptions`, volatile dereferencing, text, the plan/two slots, assets, DND output, `LEVELS`, guidance | No I/O; scans `icons/` and `sounds/` in the real package directory |
+| `i18n.test.js` | 19 | Language normalization, precedence, the two copies, preference probe order, the 1-second cache | Fake `clientModules`/`settings` objects; DSH is not needed |
 
-**DSH 的伪造方式**：`plugin.test.js` 的 `ctx` 实现 `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`；`inject(['settings'], cb)` 在服务缺失时不调用 `cb`，与 Cordis 的“child 保持 pending”一致。`activate(ctx, config, { connector })` 让测试替换飞书通道，其余（options、presence、turn、delivery）保持 Host 真实接线。
+**How DSH is faked**: the `ctx` in `plugin.test.js` implements `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`; `inject(['settings'], cb)` does not call `cb` when the service is missing, matching Cordis's "child stays pending". `activate(ctx, config, { connector })` lets a test replace the Feishu channel, while everything else (options, presence, turn, delivery) keeps the real Host wiring.
 
-**真实 schemastery / Cordis 的冒烟**：仓库测试**不**加载真实 Cordis，也没有用真实 schemastery 注册插件。`Config` 通过 `process.argv[1]` 解析 DSH 的 `@deepseek-ai/schemastery`，裸 `node --test` 下解析不到，所以 `Config === undefined`，`test/notify.test.js` 里 schema 断言用 `if (Config !== undefined)` 包住；真实 DSH 里才有表单。要冒烟真实环境，构建后把目录装进一个 profile、重载插件、打开详情页看四组控件和 `debugPresence` 指示器，并配一个 `debugLog` 看 `locale`/`sent` 行。
+**Smoke testing real schemastery / Cordis**: the repository tests do **not** load the real Cordis, and no plugin is registered with real schemastery. `Config` resolves DSH's `@deepseek-ai/schemastery` through `process.argv[1]`, which does not resolve under a bare `node --test`, so `Config === undefined` and the schema assertions in `test/notify.test.js` are wrapped in `if (Config !== undefined)`; the form exists only in a real DSH. To smoke test the real environment, build and then install the directory into a profile, reload the plugin, open the detail page to look at the four control groups and the `debugPresence` indicator, and set a `debugLog` to watch the `locale`/`sent` lines.
 
-## 3. 加东西的步骤
+## 3. Steps for adding things
 
-### 加一个配置项
+### Adding a configuration option
 
-| 文件 | 动作 |
+| File | Action |
 | --- | --- |
-| `src/config.ts` | `Options` 加字段；`DEFAULTS` 加默认值；要面板可改就在 `Config` 加同名字段并挂 `.volatile()`，写清 description |
-| 消费模块 | 用 `options.current().<字段>` 而不是 apply 时捕获的变量；只有 activation 语义才用 `activation` 快照 |
-| `src/client.ts` | volatile 且要面板：数字项进 `SLIDERS`，布尔项进 `NOTIFICATION_FIELDS`，文本项单独渲染；`FALLBACKS` 与 `UI_TEXT` 两份都加 |
-| `test/notify.test.js` | 默认值/解析/volatile 引用断言 |
-| `test/plugin.test.js` | 改完下一张通知就生效的端到端断言 |
-| `test/client.test.js` | 控件存在、写入值、禁用条件 |
-| `docs/configuration.md` | 37 项表加一行；volatile/面板计数同步 |
+| `src/config.ts` | Add the field to `Options`; add the default to `DEFAULTS`; for panel editability add a same-named field to `Config` and attach `.volatile()`, with a clear description |
+| Consumer module | Use `options.current().<field>` rather than a variable captured at apply time; take an `activation` snapshot only for activation semantics |
+| `src/client.ts` | Volatile and panel-exposed: numeric settings go into `SLIDERS`, boolean ones into `NOTIFICATION_FIELDS`, text ones are rendered separately; add to both `FALLBACKS` and `UI_TEXT` |
+| `test/notify.test.js` | Default value, resolution and volatile reference assertions |
+| `test/plugin.test.js` | An end-to-end assertion that the change applies to the next notification |
+| `test/client.test.js` | Control presence, value writes, disabled conditions |
+| `docs/configuration.md` | Add a row to the 37-setting table; keep the volatile/panel counts in sync |
 
-### 加一条文案
+### Adding a piece of copy
 
-| 位置 | 动作 |
+| Location | Action |
 | --- | --- |
-| Host 自己写的句子 | `src/i18n.ts`：`LocalizedNotificationText` 加字段、`TEXT` 写 zh/en、`textFor` 补 pick；调用点用 `text.<字段>` |
-| 面板文案/提示 | `src/client.ts`：`UiCopy` 加字段，`UI_TEXT.zh`/`.en` 各一份；控件 label/description 同步 |
-| 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER` 或工具 description；测试按正则断言关键句 |
-| 测试 | `i18n.test.js` 两种语言各断言一次；client 文案按语言切换断言 |
+| Sentences the Host writes itself | `src/i18n.ts`: add the field to `LocalizedNotificationText`, write zh/en in `TEXT`, add the pick in `textFor`; call sites use `text.<field>` |
+| Panel copy and hints | `src/client.ts`: add the field to `UiCopy`, one entry each in `UI_TEXT.zh`/`.en`; keep the control label/description in sync |
+| Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER` or the tool description in `src/tool.ts`; tests assert the key sentences by regex |
+| Tests | `i18n.test.js` asserts once per language; client copy is asserted across a language switch |
 
-`locale/zh.json`、`locale/en.json` 只放插件在 DSH 插件列表里的标题/描述，不放运行时通知文案。
+`locale/zh.json` and `locale/en.json` hold only the plugin's title/description in the DSH plugin list, not runtime notification copy.
 
-### 加一个面板控件
+### Adding a panel control
 
-1. 字段必须先在 `Config` 里是 `.volatile()`，否则浏览器 boot 收不到、面板 schema 也不会有它。
-2. `src/client.ts`：数字进 `SLIDERS`（field/unit/min/max/step），开关进 `NOTIFICATION_FIELDS`，文本输入参照 `feishuTarget`（`typed` 草稿 + 失焦/Enter 提交）。
-3. `FALLBACKS` 加兜底值；如果控件有独立可用条件，扩展 `enabled()` 或专门的 gating（参照 `connectorUsable`）。
-4. 面板会遍历 `config` 的每个字段并订阅其 `subscribe`，新字段不需要手动加订阅。
-5. 测试：`client.test.js` 的渲染/写入/禁用/冲突，`plugin.test.js` 的 Host 实时生效。
+1. The field must already be `.volatile()` in `Config`; otherwise the browser boot does not receive it and the panel schema does not have it either.
+2. `src/client.ts`: numbers go into `SLIDERS` (field/unit/min/max/step), switches into `NOTIFICATION_FIELDS`, and text inputs follow `feishuTarget` (a `typed` draft plus commit on blur/Enter).
+3. Add the fallback value to `FALLBACKS`; if the control has its own availability condition, extend `enabled()` or add dedicated gating (see `connectorUsable`).
+4. The panel walks every field of `config` and subscribes to its `subscribe`, so a new field needs no manual subscription.
+5. Tests: rendering/writing/disabling/conflicts in `client.test.js`, and the live Host effect in `plugin.test.js`.
 
-### 加一个平台后端
+### Adding a desktop backend
 
-| 步骤 | 文件 |
+| Step | File |
 | --- | --- |
-| 1 | `src/platform/types.ts`：`PlatformId` 加成员；需要新参数时扩 `BackendOptions` |
-| 2 | `src/platform/<id>.ts`：`createXBackend` 实现 `DesktopBackend`，纯构造函数导出；复用 `run`/`killAll` |
-| 3 | `src/platform/index.ts`：导出并加 `createBackend` 的 `case`（未知平台仍回退 Linux） |
-| 4 | `src/cues.ts`：决定 `cueFormat` 与 `.wav` 兄弟文件；`src/icons.ts`：不支持自定义图标就忽略 `icon` |
-| 5 | `package.json`：`dsh.bundle.platforms` 加平台名；`test/platform.test.js` 加假可执行文件测试 |
-| 6 | `docs/platform.md` + `docs/configuration.md` 的平台列 |
+| 1 | `src/platform/types.ts`: add a member to `PlatformId`; extend `BackendOptions` when new parameters are needed |
+| 2 | `src/platform/<id>.ts`: `createXBackend` implements `DesktopBackend`, exported as a pure constructor; reuse `run`/`killAll` |
+| 3 | `src/platform/index.ts`: export it and add a `case` to `createBackend` (an unknown platform still falls back to Linux) |
+| 4 | `src/cues.ts`: decide `cueFormat` and the `.wav` sibling file; `src/icons.ts`: ignore `icon` when custom icons are unsupported |
+| 5 | `package.json`: add the platform name to `dsh.bundle.platforms`; add a fake-executable test to `test/platform.test.js` |
+| 6 | The platform column of `docs/platform.md` + `docs/configuration.md` |
 
-详见 `docs/platform.md` 第 7 节。
+See section 7 of `docs/platform.md` for details.
 
-### 加一个连接器通道（参照飞书）
+### Adding a connector channel (following Feishu)
 
-1. `src/types.ts` 已定义 `Connector`/`DisposableConnector`；新通道实现 `send(text, target)` 与 `dispose()`。
-2. `src/connectors/<name>.ts`：发现传输、探测账号、构造 argv/请求；`record` 只写 `connector-*` 日志，绝不 reject。
-3. `src/config.ts` 加两个 volatile 字段（开关 + receiver），`src/delivery.ts` 的 `sendViaConnector` 按 `feishuSend` 的方式现读配置。
-4. `src/client.ts` 加分组和账号流门控（参考 `connectorAccounts`）；旧 DSH 缺字段/命名空间时整组禁用。
-5. `test/connector.test.js` 加注入式测试；`plugin.test.js` 加假 `Connector` 的接线断言。
+1. `src/types.ts` already defines `Connector`/`DisposableConnector`; a new channel implements `send(text, target)` and `dispose()`.
+2. `src/connectors/<name>.ts`: discover the transport, probe the account, build argv/requests; `record` only writes `connector-*` logs and never rejects.
+3. `src/config.ts` gets two volatile fields (the switch plus the receiver), and `sendViaConnector` in `src/delivery.ts` reads the configuration fresh the way `feishuSend` does.
+4. `src/client.ts` gets the group and the account-stream gating (see `connectorAccounts`); on an older DSH missing the field/namespace the whole group is disabled.
+5. `test/connector.test.js` gets injected tests; `plugin.test.js` gets wiring assertions with a fake `Connector`.
 
-### 改包名
+### Renaming the package
 
-代码里要同步**四处**：
+**Four** places in the code must be kept in sync:
 
-1. `package.json` 的 `name`；
-2. `src/index.ts` 的 `export const name`；
-3. `cordis.patch.yml` 插入行的 `id` 与 `name`；
-4. `src/client.ts` 的 `PACKAGE` 常量与 `window.__ModuleLoader__.load({ id })`。
+1. `name` in `package.json`;
+2. `export const name` in `src/index.ts`;
+3. the `id` and `name` of the inserted row in `cordis.patch.yml`;
+4. the `PACKAGE` constant and `window.__ModuleLoader__.load({ id })` in `src/client.ts`.
 
-另外 README/`docs/*` 的标题、npm 关键词也建议一起改；旧 profile 里写着旧包名的 row 要手动迁移。
+Changing the titles in the README/`docs/*` and the npm keywords at the same time is also recommended; a row in an old profile that carries the old package name must be migrated by hand.
 
-## 4. 发布
+## 4. Release
 
-- **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
-- `pnpm pack --dry-run --json` 当前是 **69 个文件**：`dist/` 41 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、`platform/*`、`connectors/*`）+ 28 个非 dist 文件（`package.json`、`index.js`、`cordis.patch.yml`、`docs/*.md` 6、`locale/*.json` 2、`icon.svg`、`icons/*.png` 3、`sounds/*` 10、`README.md`、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
-- 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
-- `engines.dsh: ^0.2.0` 由 DSH 的 `plugin-compatibility.ts` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 检查；因此当前 `0.2.3-alpha.3` 能通过，而普通 semver 规则（不含 prerelease）会判为不满足。改这个范围前先想清楚要不要支持 prerelease。
-- `engines.node >= 22`；`dsh.bundle.platforms` 决定这个 bundle 允许在哪些平台安装；`dsh.client.platform = web` 决定浏览器半边加载。
+- **`dist/` is not in git**: build output ships only with the npm package. A profile installed by symlink from this repository must run `pnpm run build` first; both `prepack` and `prepublishOnly` rebuild before packing/publishing.
+- `pnpm pack --dry-run --json` currently reports **83 files**: 41 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, `platform/*`, `connectors/*`) plus 42 non-dist files (`package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, 2 `tools/*.py`). The number changes when a source file or a document is added, so re-check it before releasing.
+- Publish with `pnpm publish` (run `pnpm login` first the first time); to look at the artifact first, use `pnpm pack --pack-destination /tmp`.
+- `engines.dsh: ^0.2.0` is checked by DSH's `plugin-compatibility.ts` with `semver.satisfies(runtime, range, { includePrerelease: true })`; the current `0.2.3-alpha.3` therefore passes, while ordinary semver rules (without prerelease) would judge it unsatisfied. Think through whether prereleases must be supported before changing this range.
+- `engines.node >= 22`; `dsh.bundle.platforms` decides which platforms this bundle may be installed on; `dsh.client.platform = web` decides that the browser half loads.
 
-## 5. 常见坑
+## 5. Common pitfalls
 
-- **`.ts` 后缀 import**：`tsconfig.json` 用 `module: NodeNext` + `rewriteRelativeImportExtensions`，源码里写 `./turn.ts` 才合法；编译后 tsc 会改写成 `.js`。别改成无后缀或 `.js`。
-- **client 半边不能 import/export/JSX**：`src/client.ts` 是静态脚本，用了 import/export 就加载失败；组件只能 `React.createElement`。`tsconfig.client.json` 的 `types: []` 也意味着别依赖 Node 类型。
-- **`process.argv[1]` 解析 schemastery**：`config.ts` 用 `createRequire(process.argv[1] ?? import.meta.url)` 去 DSH 的安装路径找 `@deepseek-ai/schemastery`；裸 Node 下没有，`Config` 是 `undefined` 是预期，不是构建错误。
-- **改了 `src/**` 忘记 build**：profile 跑的是 `dist/`；`pnpm test` 会先 build，手动验证前也要 build，否则跑的是旧产物。
-- **platform 测试依赖类型剥离**：Node 22.18 以下需要 `--experimental-strip-types`；太老的 Node 直接报语法错误。
-- **连接器测试不能碰真实 `lark-cli`**：用 `run`/`resolveCli`/`cli` 注入；否则测试会依赖开发机上装了什么、有没有登录。
-- **`Config` 只在 DSH 里存在**：schema 断言要带 `if (Config !== undefined)`；别把裸 Node 下 `Config === undefined` 当回归。
-- **改包名不是只改 `package.json`**：见上一节四处；client 的 `PACKAGE` 还决定详情页 subject 匹配，漏改会让面板不出现。
+- **`.ts`-suffixed imports**: `tsconfig.json` uses `module: NodeNext` + `rewriteRelativeImportExtensions`, so only `./turn.ts` in source is legal; after compilation tsc rewrites it to `.js`. Do not change it to a suffix-less or `.js` import.
+- **The client half cannot use import/export/JSX**: `src/client.ts` is a static script, and using import/export makes it fail to load; components can only use `React.createElement`. `types: []` in `tsconfig.client.json` also means do not depend on Node types.
+- **`process.argv[1]` resolves schemastery**: `config.ts` uses `createRequire(process.argv[1] ?? import.meta.url)` to find `@deepseek-ai/schemastery` on DSH's install path; under bare Node it is absent, so `Config` being `undefined` is expected, not a build error.
+- **Changing `src/**` without rebuilding**: a profile runs `dist/`; `pnpm test` builds first, and manual verification must build first too, or you are running the old output.
+- **Platform tests rely on type stripping**: below Node 22.18 this needs `--experimental-strip-types`; a Node that is too old fails with a syntax error outright.
+- **Connector tests must not touch the real `lark-cli`**: inject `run`/`resolveCli`/`cli`; otherwise the tests depend on what is installed and signed in on the development machine.
+- **`Config` exists only inside DSH**: schema assertions must carry `if (Config !== undefined)`; do not treat `Config === undefined` under bare Node as a regression.
+- **Renaming the package is not just `package.json`**: see the four places in the previous section; the client's `PACKAGE` also decides detail-page subject matching, and missing it keeps the panel from appearing.
 
-上一份：`docs/configuration.md`；回到总览可读 `docs/architecture.md`。
+Previous: `docs/configuration.md`; for the overview, read `docs/architecture.md`.

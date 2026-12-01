@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/development-workflow:
+  en: b864cbd3022aca86
+  zh: 81b7977b10a18fa9
+/development-workflow/1-environment-and-commands:
+  en: e83e5e9e0a6b944b
+  zh: 0a7729c787b9c163
+/development-workflow/2-test-strategy:
+  en: 31483f122534af13
+  zh: 8821f2613aa3f184
+/development-workflow/3-steps-for-adding-things:
+  en: 1887fff065992054
+  zh: 5e54943a386b1d08
+/development-workflow/3-steps-for-adding-things/adding-a-configuration-option:
+  en: e55f9cd74ee68950
+  zh: 8d5d499e2d04198e
+/development-workflow/3-steps-for-adding-things/adding-a-piece-of-copy:
+  en: ef618ab1fbe5f5a6
+  zh: 3caaf759288a57ed
+/development-workflow/3-steps-for-adding-things/adding-a-panel-control:
+  en: 29323bdf3e47c7b5
+  zh: a27f6c8ed1b45fe0
+/development-workflow/3-steps-for-adding-things/adding-a-desktop-backend:
+  en: 2412e7497b5b0567
+  zh: f36dd91e5a9f4fe8
+/development-workflow/3-steps-for-adding-things/adding-a-connector-channel-following-feishu:
+  en: 25d12acabbc5acd2
+  zh: 78c00077f0adf041
+/development-workflow/3-steps-for-adding-things/renaming-the-package:
+  en: 640ebe9e00be04e9
+  zh: a10350a96d6c06af
+/development-workflow/4-release:
+  en: 14b4c6c905153a3f
+  zh: dfdeb7ec147256d4
+/development-workflow/5-common-pitfalls:
+  en: 813704596d0241f2
+  zh: 881716e4a8685db9
