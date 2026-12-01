@@ -15,7 +15,7 @@ dsh-attentive is a presence-aware notification plugin for DeepSeek Harness.
 The lead in an agent team, or the default model, can call the `notify` agent tool to choose the reminder's content and type:
 
 ```jsonc
-{ "title": "重建索引已完成", "body": "4210 个文件共 38 秒。", "level": "success", "sound": true }
+{ "title": "Reindex complete", "body": "4,210 files in 38 seconds.", "level": "success", "sound": true }
 ```
 
 > Because this is a tool call, the model may forget to use it; `turn/end` then fires a fallback reminder, with the current turn summary as the title and the first sentence of the model's reply as the body.

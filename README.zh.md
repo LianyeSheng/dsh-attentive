@@ -15,7 +15,7 @@ dsh-attentive 是一款具有感知能力的 DeepSeek Harness（下称 DSH） �
 “智能体团队协作”中的 lead 角色或默认的模型都可以调用 `notify` Agent 工具并选择提醒内容和提醒类型：
 
 ```jsonc
-{ "title": "重建索引已完成", "body": "4210 个文件共 38 秒。", "level": "success", "sound": true }
+{ "title": "Reindex complete", "body": "4,210 files in 38 seconds.", "level": "success", "sound": true }
 ```
 
 > 由于是工具调用类型，所以会遇见 LLM 忘记使用该工具的情况，此时由 `turn/end` 自动触发提醒：标题为当前轮次简介，正文为 LLM 的首句回复。
