@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/instruction-audit-instruction-redundancy-audit:
+  en: 8e4abaade482741b
+  zh: 4f01b33bda6f0b62
+/instruction-audit-instruction-redundancy-audit/scope-and-inputs:
+  en: 2568b4755ac8ca24
+  zh: 93fb92ea96a20b03
+/instruction-audit-instruction-redundancy-audit/the-layer-ladder:
+  en: 37513e4ac2038e43
+  zh: 9d5fa0eeff84c424
+/instruction-audit-instruction-redundancy-audit/procedure:
+  en: a23257f8fe6bd971
+  zh: 506573da33de458c
+/instruction-audit-instruction-redundancy-audit/verdicts:
+  en: 514e187088fa26e3
+  zh: 3a1bd45115804311
+/instruction-audit-instruction-redundancy-audit/output:
+  en: d3ee24e2f133bf86
+  zh: 1045aee0c2b928b7
+/instruction-audit-instruction-redundancy-audit/boundaries:
+  en: 85b5e5707827b0ed
+  zh: c30b8ec4bd824301

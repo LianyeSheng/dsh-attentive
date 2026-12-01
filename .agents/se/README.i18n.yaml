@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/kit-adoption-guide:
+  en: 9552fb4eb5653397
+  zh: c3a888586eac6b01
+/kit-adoption-guide/what-the-kit-is:
+  en: 5005652792dcac4b
+  zh: e68014d40909197f
+/kit-adoption-guide/every-component-is-selected-explicitly:
+  en: 591625c84354e6fc
+  zh: 8fcd229b5b5754ff
+/kit-adoption-guide/components:
+  en: 8bce0fe522152263
+  zh: 047c3ac22389b285
+/kit-adoption-guide/prerequisites:
+  en: 4b6704161be7b0b0
+  zh: 74799e5f2017b61e
+/kit-adoption-guide/installing-from-the-kit-checkout:
+  en: f2c5020e96c0f355
+  zh: 853efb8e02be7c0a
+/kit-adoption-guide/installing-from-the-kit-checkout/agents-md-blocks:
+  en: 968c6a6b24fb0191
+  zh: efe2cdc9353bcbdd
+/kit-adoption-guide/installing-from-the-kit-checkout/skill-name-collisions:
+  en: 969fcd8e4fbae182
+  zh: 97e680088e84f35a
+/kit-adoption-guide/walkthrough-a-new-repository:
+  en: 457b54dbcbbc8477
+  zh: 1515b4c9bb497939
+/kit-adoption-guide/walkthrough-an-existing-repository:
+  en: 26ae77f1d17651ce
+  zh: fd3088016b51746c
+/kit-adoption-guide/the-install-manifest:
+  en: 6c061eff9709f2b3
+  zh: f039b891c73c7431
+/kit-adoption-guide/the-install-manifest/installation-modes:
+  en: e47c2c172df04ecc
+  zh: 68064bf58f39d3d9
+/kit-adoption-guide/updating:
+  en: bcf8ecdbefb6aea0
+  zh: 18c8d632debc703b
+/kit-adoption-guide/removing:
+  en: 9c098908414971d5
+  zh: 075c27646874098e
+/kit-adoption-guide/self-install-and-the-drift-gate:
+  en: 5a2fded750aed812
+  zh: 41e249fd3fc5ecce
+/kit-adoption-guide/optional-dsh-plugin-dsh-se-cards:
+  en: 45b36d0321f08ac8
+  zh: 702633eb88c27fa5
+/kit-adoption-guide/optional-dsh-plugin-dsh-se-cards/validated-range-and-degradation:
+  en: 6cd110fffc7a7e6b
+  zh: 9393252b02c287a0
+/kit-adoption-guide/optional-dsh-plugin-dsh-se-cards/installing-and-removing-the-plugin:
+  en: 5c4586abbf91ae01
+  zh: 881101681bd393ce

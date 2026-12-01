@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/process-contract:
+  en: 142fcfea4b1c5967
+  zh: 13c3ee312cc41123
+/process-contract/task-classes:
+  en: 82d400f7f5bcea5d
+  zh: 43af58a12a939718
+/process-contract/the-brief:
+  en: 7ac33d1b0f122e99
+  zh: e7b5ec33de4e8111
+/process-contract/the-flow:
+  en: 93a292fbbf5c89a6
+  zh: 076a22fe4249bbc5
+/process-contract/verification-and-review:
+  en: 944d6bff20f2d7bd
+  zh: f92d6bedc0c7156b
+/process-contract/delivery-and-records:
+  en: 1a54a2edf37152a7
+  zh: 3d7b1eb42a7d1cae
+/process-contract/acceptance:
+  en: 38f0bfa851e95af5
+  zh: e8a904686517d438

@@ -1,0 +1,376 @@
+{
+  "kit_revision": "2026-11-27.1",
+  "components": [
+    "git-practice",
+    "kit",
+    "records",
+    "bilingual-docs",
+    "process"
+  ],
+  "mode": "tracked",
+  "agents_md_created": true,
+  "files": [
+    {
+      "path": ".agents/se/README.i18n.yaml",
+      "sha256": "c2860c60ace88d1b7974b37e6c125b3e95513cdcd602da10d26dc23acff6babd",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/se/README.md",
+      "sha256": "5e44ded2e1db790fec901c8db665afa483b117865dba181124b8ceb5eb0e56df",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/se/README.zh.md",
+      "sha256": "b02daf985f1c046b68f01bc0b5197b5a7907a732c77afb29851ed39a1dd2eb72",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/se/scripts/kit/manager.py",
+      "sha256": "94608cd221f7d8a429e22a6f03f41ef27f5a908c6f2b968571998f22eb9e6f1d",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/skills/instruction-audit/SKILL.i18n.yaml",
+      "sha256": "12567303f792ee1e2bbae816c15fbbb3cb498c187f185dafa542ea0eb1743641",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/skills/instruction-audit/SKILL.md",
+      "sha256": "61b9958dcbeb340689d43bacd4d81d73d28b37aa760f5d0a2ff82723c90150e7",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/skills/instruction-audit/SKILL.zh.md",
+      "sha256": "3fed641edc30188f265edd84bcaeb6d6a1399edea597036119d67b85b046b74a",
+      "component": "kit"
+    },
+    {
+      "path": ".agents/se/contracts/anchor-convention.i18n.yaml",
+      "sha256": "675173aa8844fb375e26e6a51d85b7e7c7ff504a40d05c04f3fcc08542a7a635",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/anchor-convention.md",
+      "sha256": "91f541473b82c6862dbfe29d437202ca0681993072c382b86c68fcd814626f3b",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/anchor-convention.zh.md",
+      "sha256": "8cbe099b0fd95aaec06cd44eb920b4710fd00b4ba8e557d0a4f447263392658e",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/note-format.i18n.yaml",
+      "sha256": "baa18e669740032cedf29b29a7d598f5dcc09d3c0853852bcc3427725b3e46d1",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/note-format.md",
+      "sha256": "8e56a08cca8ce5934fac2208577e1c737a3f7500acdf73037b0009100717ac68",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/note-format.zh.md",
+      "sha256": "59adb4e61b9bc770da7b077e763f41ac287a5ef0e6a4462c93bc47685a273482",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/records.i18n.yaml",
+      "sha256": "43341d41c0a8f10d208c7539707a6d8e1ac26cf8e6f0a4eafd2d1bcc05133fa0",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/records.md",
+      "sha256": "eae6a617de5b5e17b0e2cb2bba6b29b771ff7479d19870a0cb36ce3c4b99cbcf",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/records.zh.md",
+      "sha256": "b91198cedf2e5bd0fa0c9f5a1c7ec1141891017ffac6a64785bcb053d81b1c95",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/review-checklist.i18n.yaml",
+      "sha256": "866aeec027625f3ec07a3b825b812e5c6252a7d3381b74c922421ededc1c53e5",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/review-checklist.md",
+      "sha256": "6f3c74b4be2144435e2f887bbf04884a8adea93c341ab46820a24cba69709eb9",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/review-checklist.zh.md",
+      "sha256": "83098e5eb9909e5c917e46507cf10f24598fce1bc591c567a6d2bf28d77c7212",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/chain.py",
+      "sha256": "3b4c8428a0c5fbe9c3de3e48191f96bc392fa4e2fb625c98b2aa21badd41a129",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/chain_data.py",
+      "sha256": "58f50c2da6318f8887038ce3b1a90b9b91c22e701aa4502056d50053193ae436",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/document_links.py",
+      "sha256": "a185dd8b991599938a16f2fce7243eb283e2ecd355dcd0367c3bbbe0daba778e",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/document_report.py",
+      "sha256": "fee6b1bbe202a6ca1fd81e200954f37562f4cbab086752450764835f3aff73d6",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/document_sources.py",
+      "sha256": "d06820a67e9bba582beabda740d4b276dabe9cbe7db0a6f971d1832fa1df6a4d",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/document_syntax.py",
+      "sha256": "93b0339b926d7c27ed407321a649e7d66ad0f8235a0b153e431b472621434d8f",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/document_validation.py",
+      "sha256": "46f5cddb2179d4af5bf85b626028c0a9a8debed697d607bd6f29c86a542259ed",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/migrate_chain.py",
+      "sha256": "223acff08d9ddbe5fa47c7c85f1cf39992e465239fa79cf1b418fade1a8a63ff",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/verify.py",
+      "sha256": "415e15012673fcece3265b6a98be2d566498c95c6d005006bbf71710e8eb9ba1",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/scripts/decisions/verify_links.py",
+      "sha256": "658ecfc16b254e10d9d5fcbed965f0b5377cde67f672d896da59cec1154aa616",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/discuss.md.tmpl",
+      "sha256": "c4d38fb2302b8e7ee19dd7db36e2d7939a5c92ffde2b2c91b643381d0ba40e5b",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/discuss.zh.md.tmpl",
+      "sha256": "3371df401808bb01fe8780614cb3489ae0a6bb8f5ca35d44624dc5a8c2a273bf",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/proposal.md.tmpl",
+      "sha256": "8ece24150e73ffa24ccd54515fa7524180744c58f74cd91101cb5384ed67f004",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/proposal.zh.md.tmpl",
+      "sha256": "37196d0b7337f6420514acd1aeedbda0e5f5b9ca53cd9935745f0f9e9d414dfb",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/reply.md.tmpl",
+      "sha256": "3d7844b35eb042b311632b65918199bab5a772eb0d9bc92ed172cbf7e3a44f73",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/templates/reply.zh.md.tmpl",
+      "sha256": "9da2a85345413eafd3cda4c531ffe2f5ddce490bfd66126cf55bc92ec2649c40",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-audit/SKILL.i18n.yaml",
+      "sha256": "503852162999c7e9e728bee9d531cc541cfab29f9d4c3840d821344f29f7c479",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-audit/SKILL.md",
+      "sha256": "c269b32412a438af6f63d8fd3ba87e2a626721e9554160a93e95c4470e4162cd",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-audit/SKILL.zh.md",
+      "sha256": "fe52e71d6b9d8bfd5398cc243d27f2392c1d3e0cd7c0bbf5df36be1057d10577",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-check/SKILL.i18n.yaml",
+      "sha256": "7331017195f75c88e10554dcd4a585dfb90fa2a4fb8c5c353991a1b2c78ae467",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-check/SKILL.md",
+      "sha256": "54a69a6f2c32ee4b5c0c3d05759de471a5bd2997469ee0ca17ae69c6a08f2207",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-check/SKILL.zh.md",
+      "sha256": "d08fd8787172977e366d1d97cc25f57a14fff3e8aa2d985d942e5af6b3b8e5ba",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-intake/SKILL.i18n.yaml",
+      "sha256": "e4131aae0c6ba1bd165a5ec7671f9e03369f04ad316e8d397423dc56ed82874c",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-intake/SKILL.md",
+      "sha256": "89ed5eefdd2728ef819051eb3e21054c6f6c80b7c7a042c3b00bb1d3624cf15f",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-intake/SKILL.zh.md",
+      "sha256": "325df32f69065f9132dbf430f6becb4289a9446ee3fcc412510e594e30637254",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-revise/SKILL.i18n.yaml",
+      "sha256": "062979baf1b52e11377d4a53b8dfdd4ff4ed33adfb553c4e6ff29b755fe45f79",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-revise/SKILL.md",
+      "sha256": "db7601cf15807e057a6909b63d2bcd67d53dbde5330d0809b64b50d8b29b9aac",
+      "component": "records"
+    },
+    {
+      "path": ".agents/skills/decision-revise/SKILL.zh.md",
+      "sha256": "4ac92ba6bf2d154a182a3c257d455d0dfd7849ac28a758b4b24ecd364406e806",
+      "component": "records"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/README.i18n.yaml",
+      "sha256": "5c89cccc3db84ed4bc3bc7207b0da361a98194ee57ed5a0e63756692b054aac3",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/README.md",
+      "sha256": "edad6dc521918616fd1f44d13800745e7af6fa7d0d09f76b73ffd40dfc6a10f4",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/README.zh.md",
+      "sha256": "69d394cf97c4a9e721a8c04702f155527939011fea002f349685fb5d120f01b8",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/translation-rules.i18n.yaml",
+      "sha256": "23eff332df5113d7403dadae5947124e66c5f8b1e5c67a0ae813b2dc4513ec46",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/translation-rules.md",
+      "sha256": "0e3379712d713a818326d009f36adea458f9b16101de4f3207bd3d86bcf1d01f",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/i18n/translation-rules.zh.md",
+      "sha256": "822aaf0076959dd469bef3649e812189856d15d898f9c2896dab7ff22006f8bf",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation-pairing.manifest.json",
+      "sha256": "e9887f6c5b4833d45d92c034ea63e31a3947e80d90dca221d4e5d04a57c51e73",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_hints.py",
+      "sha256": "457a4fa39f58ec5f53f2b92c1ed04ea576bc707ef3227ee0ee7389f1527852a0",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_hints_report.py",
+      "sha256": "c341521cae04ee0b356f008c6270219cda9024841ac322191c2cb5bd1d61b15e",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_links.py",
+      "sha256": "8493518e26cb3e252cd95a855973d4a91ca4cc994c1662d4f0265e8aee0466bd",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_pairing.py",
+      "sha256": "c6198ee6e49dbae7f835a5111fccd358d6ebd5668eb6ddad47549c2cfb52ebf6",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_pairing_check.py",
+      "sha256": "9e57f6fcb3af65047ca9c9d0516b6cde396f2fc9e5e5411c1e3781e27ddfe664",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/translation_pairing_record.py",
+      "sha256": "b8955b61d982a30c71a6f2dc69fbb0c010669cb4ecfd64b3c73e300e7b9ee42e",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/scripts/docs/verify_translation_pairing.py",
+      "sha256": "848cfdf60470fd7fe41fec8084e062d973e172226c96bf334d671952940ddafd",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/skills/update-bilingual-docs/SKILL.i18n.yaml",
+      "sha256": "e80083680ddfeedf223c8db59dbfe832431d9a5f470596e0dbb6615f048f8749",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/skills/update-bilingual-docs/SKILL.md",
+      "sha256": "bd7839448baaa172281905a3f7a625a75cc7936872fc73fdf823be6efb78ddd6",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/skills/update-bilingual-docs/SKILL.zh.md",
+      "sha256": "452b219d647a7189e6c8d51c3af6023f45378c4491b43d2206e5b70eb83cbfe7",
+      "component": "bilingual-docs"
+    },
+    {
+      "path": ".agents/se/contracts/process.i18n.yaml",
+      "sha256": "20e2951f07db69cc102f9b5f5d55534dc5092f0d3c45174755b37929d2613298",
+      "component": "process"
+    },
+    {
+      "path": ".agents/se/contracts/process.md",
+      "sha256": "0e475d6641a1749a30801abe49c0d3ba5a5a8c0304439807c4ae14ad6c299b4f",
+      "component": "process"
+    },
+    {
+      "path": ".agents/se/contracts/process.zh.md",
+      "sha256": "81ffec87bd88019a67062036d66beee5655870857b484373798e8a2edc90e888",
+      "component": "process"
+    },
+    {
+      "path": ".agents/se/templates/pull-request.md.tmpl",
+      "sha256": "854dc754874814b88f29f003575c915f4e46eb1cde1527b0c62d7f0bffd7314b",
+      "component": "process"
+    },
+    {
+      "path": ".agents/skills/design-discipline/SKILL.i18n.yaml",
+      "sha256": "3ab2f56613d31feac40c95f9ccc1d9ee9bae72c0e22fb6226147a27d8b556761",
+      "component": "process"
+    },
+    {
+      "path": ".agents/skills/design-discipline/SKILL.md",
+      "sha256": "f30a0e7b71ca7fd536668ecbf31bcb27421ba26d4a5f6a542d08246c0fde7b14",
+      "component": "process"
+    },
+    {
+      "path": ".agents/skills/design-discipline/SKILL.zh.md",
+      "sha256": "4d86c792143d0a75d41e6148b13eaeecd561b94dacefe4fa897de4b01a43bc00",
+      "component": "process"
+    }
+  ],
+  "blocks": {
+    "git-practice": "85addaf5b239ddd0c5da30f5cad90ec7d562fc43f8b09ff96dc32982c8c99209",
+    "kit": "4f9ddd0531b03c3057df4c4cf022f9f147bc2ca7807cbdfc9fc9369fd6c9bcfc",
+    "records": "14312baa26dff38b4da4009b5de32510a288ae597c206241b8918271afdf35ba",
+    "bilingual-docs": "6c81f60df2dabd61f952a512ba1a57eb3d469b0138007c0745c9ea31108b2a3f",
+    "process": "369777aab26370964d3581d0fc8c04015a5214a73412d16c11acb7276e044722"
+  }
+}

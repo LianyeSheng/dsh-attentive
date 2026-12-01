@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/records-contract:
+  en: 3b561edd32c5d055
+  zh: 49b8a4485d462c7b
+/records-contract/request-classes:
+  en: 25ac0a4cbea4e544
+  zh: 92e791ac1c856fd0
+/records-contract/branch-and-event-history:
+  en: b0c478498780ee4f
+  zh: 69ca8ea811b1837b
+/records-contract/records-evidence-approval-and-lifecycle:
+  en: d0c7d8af1d9c2979
+  zh: 764e1e12f2d5b7ae
+/records-contract/evidence-citations:
+  en: e2ae10c674169ffe
+  zh: f24e759c06d9e6fa
+/records-contract/reading-the-decisions-in-play:
+  en: 157425f5b2fde0b3
+  zh: bfd2c1a3287378ce
+/records-contract/when-a-decision-record-is-warranted:
+  en: 3162bec879b8d56e
+  zh: e99c3b3ffee6d92b
+/records-contract/the-bypass-marker:
+  en: fbd26755bc81f11a
+  zh: d6d070f4c30f5362
+/records-contract/delivery:
+  en: f0b339056acb4d91
+  zh: 747607bc592ff120
+/records-contract/delivery-validation:
+  en: 8a375b5ecf8b156b
+  zh: 08a1a147162c75c6
+/records-contract/gate-order-and-the-unchecked-declaration:
+  en: 781b06999e8a4692
+  zh: 2b40320825f69fff
+/records-contract/authority-and-conflicts:
+  en: 2b56879a85a39d58
+  zh: f4c42a76324fcd4a
+/records-contract/the-record-contracts:
+  en: 09c9389e586cd41e
+  zh: ae5e567d98b4857c

@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/decision-revise-landing-records:
+  en: 89b6a8acdafc9df5
+  zh: fa13aa73fc650b59
+/decision-revise-landing-records/invariants:
+  en: b8f64fd06c599f30
+  zh: e7a9517d1c8b1a10
+/decision-revise-landing-records/initialization-greenfield-project:
+  en: 7b67b6b66e60dc66
+  zh: 36fe9e8cf4169efc
+/decision-revise-landing-records/requests-discussion-and-delivery:
+  en: a0b41ed8b9058519
+  zh: 5d27a94a796934e4
+/decision-revise-landing-records/create:
+  en: 508fe4347bda9a43
+  zh: 2e097425c840a065
+/decision-revise-landing-records/revise:
+  en: 9835777a8f9368e5
+  zh: 680d4bac2c1ca6bc
+/decision-revise-landing-records/merge-an-old-record-entirely-superseded:
+  en: 1c047f84b75b09a1
+  zh: 0f4f9b84364b53ef
+/decision-revise-landing-records/archive:
+  en: 93bac5e3bbf3edfd
+  zh: e98defe4ff61b723
+/decision-revise-landing-records/bootstrap-migrate-from-an-old-ledger:
+  en: 7ae2e47f0e1dbc9c
+  zh: 51966166ba90719b
+/decision-revise-landing-records/before-committing:
+  en: 4fbe1aa82eb71c00
+  zh: 78e48159a243c2bd
+/decision-revise-landing-records/boundaries:
+  en: 19751ba08579c8ca
+  zh: d4686da65e597610

@@ -1,0 +1,7 @@
+{
+  "excluded": [
+    "docs/AGENTS.md",
+    "components/bilingual-docs/contracts/i18n/terminology.md",
+    ".agents/se/contracts/i18n/terminology.md"
+  ]
+}

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/design-discipline-design-check:
+  en: b59ce67b3be8551a
+  zh: 02e38d3d4a45d9a7
+/design-discipline-design-check/four-questions:
+  en: 1f9a75c29d0bf329
+  zh: dd2fa2d0be52e9c2
+/design-discipline-design-check/checks:
+  en: ca36744633aee698
+  zh: 2d31f0130d0f1f86
+/design-discipline-design-check/where-tests-come-from:
+  en: 7175171a0eea4536
+  zh: 1743dd60f08ab491
+/design-discipline-design-check/human-review-gate:
+  en: 8eba9b5e9dd1c4a3
+  zh: ce858399e12d980c
+/design-discipline-design-check/boundaries:
+  en: 2ce63da4441c77c8
+  zh: f16738212967cd5b

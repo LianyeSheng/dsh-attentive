@@ -1,0 +1,43 @@
+# Decision: Request timeout cap
+
+English | [中文](/.agents/notes/proposed/<class>/<yyyy-mm-dd-slug>/proposal.zh.md)
+
+Status: proposed
+
+Proposal authors: <stable-role-or-handle>
+
+## Problem
+
+**Symptom**: On 2026-11-18 two callers waited 90 seconds for a gateway answer; one had already given up and retried, so the server ran the same work twice.
+**Cost**: A slow dependency becomes duplicated side effects, and a caller cannot tell when a request is over.
+
+## Proposal
+
+Every request now stops at 30 seconds. A request still running at 30 seconds is aborted and the caller receives a timeout error instead of an answer.
+
+A caller sends the request and gets a request id back immediately. Requests that answer inside 30 seconds take the same path as today and return the same answer.
+
+At 30 seconds the gateway stops forwarding, cancels the work it started, and returns `504` with that id. The caller looks the id up, sees the aborted state, and decides whether to retry.
+
+A caller that needs longer than 30 seconds has no way to ask for it yet; whether that becomes a per-request opt-in is still open.
+
+The cap is 30 seconds for every request; the abort is not configurable per caller; a retry is a new request with a new id.
+
+## Scope
+
+Every request that enters the gateway.
+
+## Alternatives considered
+
+- **Leave the timeout to each caller.** The caller picks 5 or 90 seconds and the gateway passes it through. It wins on flexibility, because a batch job and a button can choose different waits, and it loses on trust, because a caller that picks 90 seconds still hits the duplicated work above. Rejected.
+- **Cap at 60 seconds.** It aborts fewer legitimate long requests, and it wins on migration because no current caller exceeds 60 seconds. It loses on the symptom that started this, because the two callers gave up and retried at 60 seconds, so the duplicate work would still happen. Rejected.
+
+## Acceptance criteria
+
+- A request with no answer at 30 seconds returns `504` and its work is cancelled.
+- A request that answers in 29 seconds behaves as it does today.
+- No caller can raise the cap.
+
+## Risks
+
+A batch request that genuinely needs 45 seconds now fails. The 30-second figure is a product promise taken from the slowest accepted flow, not an engineering measurement, so it may need revisiting.
