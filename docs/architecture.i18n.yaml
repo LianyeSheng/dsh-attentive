@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/dsh-attentive-architecture:
+  en: 0fe30887ff546e8c
+  zh: 6e7d3251b4dd9f77
+/dsh-attentive-architecture/1-positioning-and-the-two-halves:
+  en: 01225ac8ab3ff761
+  zh: 9c0baf8435084d04
+/dsh-attentive-architecture/2-runtime-topology:
+  en: 4de7767f5d96fcb7
+  zh: 44f24c67d5e014c9
+/dsh-attentive-architecture/3-timeline-of-an-ordinary-turn:
+  en: 8c8cad2a78b6b0ca
+  zh: a8f4154e4fb22b24
+/dsh-attentive-architecture/4-decision-order-at-turn-end:
+  en: 3eb3ee2e401a76d1
+  zh: e50b94af2d0709b8
+/dsh-attentive-architecture/5-approvals-and-questions-how-plan-a-differs:
+  en: 4b0f34de585c8483
+  zh: 8f69d5e84e91acfc
+/dsh-attentive-architecture/6-the-three-configuration-paths:
+  en: affc5e3f24aa770d
+  zh: 00e57f6c1d951540
+/dsh-attentive-architecture/7-the-presence-path-and-the-division-of-labor-with-activityholdms:
+  en: 2c3ef0c1fec3e93a
+  zh: 7e229cadeaa1a74d
+/dsh-attentive-architecture/8-key-design-trade-offs:
+  en: 9ec723be67fa30d7
+  zh: e6d8a52ec33b05b5
+/dsh-attentive-architecture/9-the-connector-channel-feishu:
+  en: 303e40725c2583d6
+  zh: 4d54ff32ef42edad
+/dsh-attentive-architecture/10-boundaries-and-next-steps:
+  en: 50403394ccb31954
+  zh: 13797b26c7161be4

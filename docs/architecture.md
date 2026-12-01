@@ -1,19 +1,21 @@
-# dsh-attentive 整体架构
+# dsh-attentive architecture
 
-这份文件回答：这个插件由哪几个运行中的部分组成、它们之间怎样通信、一个回合从开始到弹窗经过哪些判断，以及这些结构为什么这样选。它给的是全景和取舍；单个模块的函数与不变式见 `docs/modules.md`，平台命令见 `docs/platform.md`，浏览器半边见 `docs/client.md`。
+English | [中文](/docs/architecture.zh.md)
 
-## 1. 定位与两个半边
+This document answers: which running parts make up this plugin, how they communicate, which judgments a turn passes through from start to popup, and why these structures were chosen. It gives the big picture and the trade-offs; the functions and invariants of an individual module are in `docs/modules.md`, the platform commands are in `docs/platform.md`, and the browser half is in `docs/client.md`.
 
-dsh-attentive 是 presence 感知的桌面通知插件：只有用户没有正看着这个 Session 时才弹，每个回合最多提醒一次，插件自己写的文案默认双语，详情页带内置设置面板。
+## 1. Positioning and the two halves
 
-| 半边 | 产物 | 运行位置 | 职责 |
+dsh-attentive is a presence-aware desktop notification plugin: it pops only when the user is not looking at this Session, it reminds at most once per turn, the copy the plugin writes itself is bilingual by default, and the detail page carries a built-in settings panel.
+
+| Half | Artifact | Where it runs | Responsibility |
 | --- | --- | --- | --- |
-| Host | `dist/index.js` | DSH Host 进程（Node） | 订阅 `session/event`、审批与提问瀑布；决定要不要弹；spawn 通知与播放器；可选地把同一条通知交给飞书连接器；写 debug 日志 |
-| Client | `dist/client.js` | DSH Web 页面（浏览器） | 判断页面是否被看着、每秒上报心跳、在插件详情页渲染设置面板 |
+| Host | `dist/index.js` | DSH Host process (Node) | Subscribes to `session/event`, the approval and question waterfalls; decides whether to pop; spawns the notifier and the player; optionally hands the same notification to the Feishu connector; writes debug logs |
+| Client | `dist/client.js` | DSH Web page (browser) | Decides whether the page is being watched, reports a heartbeat every second, and renders the settings panel on the plugin detail page |
 
-两个半边没有自己的 socket、共享文件或 RPC，只通过 DSH 既有服务通信：Host 读 `sessionStatus.follow()` 的 `changed` 帧，Client 调 `remote.sessionStatus.mark()`；设置面板走 `remote.settings`，写回 profile 后由 settings 服务原地更新 Host 的 volatile 字段；连接器分组的账号状态来自 `remote.connectorAccounts.watch()`。`dist/` 不进 git，只随 npm 包发布（见 `docs/development.md`）。
+The two halves have no socket, shared file, or RPC of their own; they communicate only through services DSH already provides: the Host reads the `changed` frames of `sessionStatus.follow()`, and the Client calls `remote.sessionStatus.mark()`; the settings panel goes through `remote.settings`, and after it writes back to the profile the settings service updates the Host's volatile fields in place; the connector group's account status comes from `remote.connectorAccounts.watch()`. `dist/` does not go into git and ships only with the npm package (see `docs/development.md`).
 
-## 2. 运行时拓扑
+## 2. Runtime topology
 
 ```mermaid
 flowchart LR
@@ -40,14 +42,14 @@ flowchart LR
   D -->|"client boot config"| C
 ```
 
-读图要点：
+Key points for reading the diagram:
 
-- 通知和音效都由 Host 进程直接 spawn，浏览器是否打开、页面是否在前台都不影响投递。
-- 心跳是反向的：页面 → `sessionStatus.mark()` → DSH 的 sessionStatus 服务 → Host 的 `follow()` 循环。Host 不信页面自报的“在看”，只信自己最近收到的帧。
-- settings 是第三条链路：页面写 profile 的 settings 文档，settings 服务更新插件 row 的 volatile 引用；同一份引用既被 Host 的下一次决策读到，也被推回页面。
-- 飞书是弹窗之外的**附加通道**：`feishuSend` 打开时，同一条已通过 presence 门禁的通知再交给 `lark-cli` 发一份；桌面弹窗和飞书发送互不等待，失败也互不牵连。
+- The Host process spawns both the notification and the sound directly; whether the browser is open or the page is in the foreground does not affect delivery.
+- The heartbeat runs the other way: page → `sessionStatus.mark()` → DSH's sessionStatus service → the Host's `follow()` loop. The Host does not trust the page's self-reported “watching”; it trusts only the frames it received most recently.
+- settings is the third path: the page writes the profile's settings document, and the settings service updates the volatile reference on the plugin row; that same reference is both read by the Host's next decision and pushed back to the page.
+- Feishu is an **additional channel** beside the popup: when `feishuSend` is on, the same notification that already passed the presence gate is handed to `lark-cli` for one more send; the desktop popup and the Feishu send do not wait on each other, and their failures do not implicate each other.
 
-## 3. 一个普通回合的时序
+## 3. Timeline of an ordinary turn
 
 ```mermaid
 sequenceDiagram
@@ -82,94 +84,94 @@ sequenceDiagram
   end
 ```
 
-时序图省略了两个细节，它们在 `docs/modules.md` 里讲：`turn/start` 之前也可能收到 `user/message`（首个 prompt 就是标题回退），而 `turn/end` 的自动文案在 `planNotification` 里生成后，还要经过队列和 presence 两次筛选。
+The sequence diagram omits two details, which `docs/modules.md` covers: a `user/message` may also arrive before `turn/start` (the first prompt is the title fallback), and the automatic copy for `turn/end` is generated in `planNotification` and then still passes through the queue and presence filters.
 
-## 4. `turn/end` 的决策顺序
+## 4. Decision order at `turn/end`
 
-下面的顺序来自 `src/turn.ts` 的 `endTurn` 实现（文件头注释只是概述，不是逐步顺序）：
+The order below comes from the `endTurn` implementation in `src/turn.ts` (the file-header comment is only an overview, not a step-by-step order):
 
-1. **事件入口**：`handleEvent` 先看 `activation.enabled`；`leadOnly` 为真且 `session.header.origin === 'subagent'` 时直接返回。这两项是 activation 时快照，不是 volatile。
-2. **取一次设置快照**：`active = options.current()`，`resolveText(ctx, active)`，算 `elapsedMs`（没有 `turn/start` 时是 `Infinity`），组装 `{label, detail, elapsedMs}`。
-3. **取队列与标记**：`queued = takePending(session.id)`（取走即删除），`announced = announcedAt.get(id)` 并立即删除，因为标记只属于本回合；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail` 与 `state.startedAt`。
-4. **算默认通知**：`plan = planNotification(...)`。结果开关（`notifyOnCompleted/Error/Attention/Aborted`）不满足时它是 `null`；`completed/error/blocked/max-tokens/aborted` 各自带标题、正文和 cue。
-5. **lead 明确要求静默**：`queued.skip && !autoOutcome` → 记 `fallback-skipped / queued-skip` 并返回。失败、阻塞、超长不受 `skip` 影响。
-6. **已被审批/提问说过**：`!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → 记 `fallback-skipped / announced` 并返回。比较的是写入序号：新写的决定比标记新才继续。
-7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 后返回。lead 没写的槽由 `composeNotification` 用默认值补。
-8. **本回合已提醒过**：`announced && !autoOutcome` → 记 `announced` 并返回。这里覆盖“没有新队列”的情况。
-9. **结果本身静默**：`plan === null` → 返回。自动文案仍受结果开关控制。
-10. **太短的回合**：`!autoOutcome && elapsedMs < active.minTurnMs` → 返回。`minTurnMs` 不拦失败/阻塞/超长，也不拦排队消息（第 7 步已经返回）。
-11. **lead 只是在等 worker**：`!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → 记 `children-running` 并返回。
-12. **兜底投递**：`notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
+1. **Event entry**: `handleEvent` first checks `activation.enabled`; when `leadOnly` is true and `session.header.origin === 'subagent'` it returns immediately. Both are snapshotted at activation, not volatile.
+2. **Take one settings snapshot**: `active = options.current()`, `resolveText(ctx, active)`, compute `elapsedMs` (`Infinity` when there is no `turn/start`), and assemble `{label, detail, elapsedMs}`.
+3. **Take the queue and the mark**: `queued = takePending(session.id)` (taking removes it), `announced = announcedAt.get(id)` and delete it immediately, because the mark belongs only to this turn; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail` and `state.startedAt`.
+4. **Compute the default notification**: `plan = planNotification(...)`. It is `null` when the result switches (`notifyOnCompleted/Error/Attention/Aborted`) are not satisfied; `completed/error/blocked/max-tokens/aborted` each carry a title, a body, and a cue.
+5. **The lead explicitly asked for silence**: `queued.skip && !autoOutcome` → record `fallback-skipped / queued-skip` and return. Failure, blocked, and max-tokens are not affected by `skip`.
+6. **Already spoken by an approval or question**: `!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → record `fallback-skipped / announced` and return. The comparison is on the write sequence: only a newly written decision newer than the mark continues.
+7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome`. Slots the lead did not write are filled in by `composeNotification` with defaults.
+8. **This turn already reminded**: `announced && !autoOutcome` → record `announced` and return. This covers the case where there is no new queue.
+9. **The result itself is silent**: `plan === null` → return. The automatic copy is still governed by the result switches.
+10. **A turn that is too short**: `!autoOutcome && elapsedMs < active.minTurnMs` → return. `minTurnMs` does not block failure/blocked/max-tokens, nor queued messages (step 7 has already returned).
+11. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
+12. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
 
-第 12 步之后才进入 `delivery.notify`：presence 门禁在 `delivery` 里，不在 `turn` 里；审批/提问不传 `ignorePresence`，失败类 outcome 才传。
+Only after step 12 does control enter `delivery.notify`: the presence gate lives in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence`, and only failure-type outcomes do.
 
-## 5. 审批与提问：方案 A 的差别
+## 5. Approvals and questions: how plan A differs
 
-审批（`approval/request`）和结构化提问（`user-questions/request`）是回合中途发生的，监听器是**被动观察者**：调用 `observeApproval` / `observeQuestion` 后无条件 `return next()`，从不 claim 请求，所以回答者、审批策略和原生 waterfall 都不受影响。
+Approvals (`approval/request`) and structured questions (`user-questions/request`) happen in the middle of a turn, and the listener is a **passive observer**: after calling `observeApproval` / `observeQuestion` it unconditionally `return next()` and never claims the request, so the responder, the approval policy, and the native waterfall are all unaffected.
 
-它们与普通回合的差别只有四点：
+They differ from an ordinary turn in only four points:
 
-1. **时机**：立刻弹，不等 `turn/end`。因为这才是用户必须动手的时刻。
-2. **队列被消费**：`takePending` 把本回合已排队的消息取走，用 lead 的标题/正文逐槽覆盖审批/提问的默认文案；`skip: true` 在这里被丢弃（`lead === undefined`），阻塞本身不能被“这回合不用提醒”压掉。
-3. **固定 attention**：图标和音效固定为 `attention`，忽略 lead 选的 `level`。
-4. **打标**：`markAnnounced(session.id)` 记录当前的 `writeSeq`。`turn/end` 第 6、8 步据此跳过自动兜底；只有“标记之后又写了新决定”（`seq > announced`）或失败/阻塞/超长才继续说话。
+1. **Timing**: pop immediately, without waiting for `turn/end`, because this is exactly the moment when the user has to act.
+2. **The queue is consumed**: `takePending` takes away the messages already queued in this turn and overwrites the approval/question default copy slot by slot with the lead's title/body; `skip: true` is discarded here (`lead === undefined`), because blocking itself cannot be suppressed by “no reminder needed this turn”.
+3. **Fixed attention**: the icon and the sound are fixed to `attention`, ignoring the `level` the lead chose.
+4. **Marking**: `markAnnounced(session.id)` records the current `writeSeq`. Steps 6 and 8 of `turn/end` use it to skip the automatic fallback; only “a new decision written after the mark” (`seq > announced`) or failure/blocked/max-tokens keeps it talking.
 
-`notifyOnAttention: false` 时审批/提问既不弹也不消费队列，队列留给 `turn/end`。presence 仍然生效：用户正看着页面时审批也静默，心跳过期后才弹。注意实现上 `markAnnounced` 在 `notify` 之后无条件执行，即使这次 popup 被 presence 静默了；因此被静默的审批仍会让本回合的自动兜底不再弹。
+With `notifyOnAttention: false` an approval/question neither pops nor consumes the queue; the queue is left to `turn/end`. presence still applies: while the user is looking at the page the approval is silent too, and it pops only after the heartbeat expires. Note that in the implementation `markAnnounced` runs unconditionally after `notify`, even when this popup was silenced by presence; a silenced approval therefore still stops this turn's automatic fallback from popping.
 
-## 6. 配置的三条通道
+## 6. The three configuration paths
 
-| 通道 | 覆盖字段 | 生效时机 | 写到哪里 |
+| Path | Fields covered | When it takes effect | Where it is written |
 | --- | --- | --- | --- |
-| 插件行 `config` | 全部 37 项 | 非 volatile 的 23 项在 `apply` 时解析；改后需重载插件 | profile 的 `cordis.patch.yml` 行配置 |
-| volatile 字段 | 14 项（`Config` 里声明 `.volatile()`） | 原地更新稳定引用，Host 每次决策重新读 | settings 服务更新引用；客户端 boot 拿到同一组引用 |
-| 详情页面板 | 仅上述 14 项 | 保存后立即生效，不重载插件 | `remote.settings.update(ns, patch, revision)` → profile 用户设置 |
+| Plugin row `config` | All 37 items | The 23 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
+| volatile fields | 14 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
+| Detail-page panel | Only the 14 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
 
-- **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、`dndCommand`、图标/音效/标题/长度/日志等都在 activation 时定型。
-- **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
-- **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`minTurnMs`、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 还有一个例外：`notify` 工具的 transcript 回执用 apply 时的快照，见 `docs/modules.md`。
+- **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, `player`, `dndCommand`, the icon/sound/title/length/logging, and the like are all fixed at activation.
+- The reference shape of **path 2** is `{ get(): T }`; `resolveOptions` dereferences it, and `createOptionSource().current()` reruns the whole table on every decision. The client side gets a reference with `get`/`getSnapshot`/`subscribe`.
+- **Path 3** can write only volatile fields: the panel's `describe()` finds this plugin's namespace and uses the returned `revision` for optimistic concurrency control, retrying once on a conflict; when the profile has no settings service mounted the panel is disabled, but the heartbeat keeps running.
+- **Note that “volatile” does not mean every code path reads it live**: `volume`, `respectDnd`, `presenceWindowMs`, the result switches, `minTurnMs`, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` has one more exception: the transcript receipt of the `notify` tool uses the snapshot taken at apply, see `docs/modules.md`.
 
-## 7. presence 链路与 `activityHoldMs` 的分工
+## 7. The presence path and the division of labor with `activityHoldMs`
 
-1. 页面可见、窗口聚焦、且最近一次交互在 `activityHoldMs` 内时，client 的 store 把 `watching` 算成真。
-2. 每秒一拍 `beat()`：watching 为真就调 `remote.sessionStatus.mark(mainViewSessionId, { type: 'acknowledge', throughTurn: 2147483647 })`，然后计数、发布快照。没有 main-view Session 就不发。
-3. DSH 的 sessionStatus 服务把 `throughTurn` 夹到该 Session 的 `completedTurn`，且 `acknowledge` 不清理手工未读标记；随后向所有 follower 推 `changed` 帧。
-4. `presence.ts` 的 `follow()` 循环只把 `changed` 帧当成活的心跳，`baseline` 是重放的历史状态，不算；`lastSeen[String(sessionId)] = Date.now()`。
-5. `watching(session)` 判定：`lastSeen` 存在且 `Date.now() - lastSeen <= presenceWindowMs`（每次判定现读）。`session` 为 `undefined`、或 `watchPresence` 在 activation 时为 false、或没有 `sessionStatus` 服务时，永远返回 false。
+1. When the page is visible, the window is focused, and the last interaction was within `activityHoldMs`, the client store computes `watching` as true.
+2. One `beat()` per second: when watching is true it calls `remote.sessionStatus.mark(mainViewSessionId, { type: 'acknowledge', throughTurn: 2147483647 })`, then counts and publishes a snapshot. With no main-view Session it does not send.
+3. DSH's sessionStatus service clamps `throughTurn` to that Session's `completedTurn`, and `acknowledge` does not clear manual unread marks; it then pushes `changed` frames to all followers.
+4. The `follow()` loop in `presence.ts` treats only `changed` frames as a live heartbeat; `baseline` is replayed historical state and does not count; `lastSeen[String(sessionId)] = Date.now()`.
+5. The `watching(session)` test: `lastSeen` exists and `Date.now() - lastSeen <= presenceWindowMs` (read live on every test). When `session` is `undefined`, or `watchPresence` was false at activation, or there is no `sessionStatus` service, it always returns false.
 
-两者的分工：
+The division of labor between the two:
 
-| 设置 | 在哪一侧 | 回答的问题 | 默认 |
+| Setting | On which side | The question it answers | Default |
 | --- | --- | --- | --- |
-| `activityHoldMs` | 仅浏览器 | 最后一次交互之后，页面还愿不愿意继续上报“在看” | 30000 ms |
-| `presenceWindowMs` | Host | 最近一次心跳要多新才算“在看” | 1500 ms |
+| `activityHoldMs` | Browser only | After the last interaction, whether the page is still willing to keep reporting “watching” | 30000 ms |
+| `presenceWindowMs` | Host | How fresh the latest heartbeat must be to count as “watching” | 1500 ms |
 
-所以“页面开着但在纯阅读、30 秒没碰鼠标”时，第 30 秒后 client 停止上报，Host 再等 `presenceWindowMs`（1.5 秒）就判为离开；想延长“阅读也算在看”，调大 `activityHoldMs`，而不是把 `presenceWindowMs` 调得比心跳间隔大很多。反过来，页面被切走/隐藏会立刻停拍，Host 最多再宽限一个窗口。
+So when “the page is open but the user is only reading and has not touched the mouse for 30 seconds”, the client stops reporting after the 30th second, and the Host waits another `presenceWindowMs` (1.5 seconds) before judging the user away; to extend “reading still counts as watching”, raise `activityHoldMs` rather than setting `presenceWindowMs` far above the heartbeat interval. Conversely, switching away from or hiding the page stops the beat immediately, and the Host grants at most one more window.
 
-## 8. 关键设计取舍
+## 8. Key design trade-offs
 
-**为什么 Host 自己 spawn，而不是走浏览器通知。** 通知必须在“用户不在看页面”时仍然送达：页面可能已关闭、在别的 workspace、或这个 profile 根本没有 Web 客户端。Host 直接调系统命令，天然覆盖这些情况，也不依赖浏览器通知权限；代价是每个平台要维护一套命令与降级逻辑（见 `docs/platform.md`）。
+**Why the Host spawns itself instead of going through browser notifications.** The notification has to be delivered while the user is not looking at the page: the page may be closed, on another workspace, or this profile may have no Web client at all. The Host calls the system command directly, which naturally covers these cases and does not depend on browser notification permission; the cost is that each platform has to maintain a set of commands and fallback logic (see `docs/platform.md`).
 
-**为什么 client 半边是单文件。** DSH 的浏览器模块加载器按包加载一个静态脚本：`window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`，工厂从模块表 `require('react')`。因此 `src/client.ts` 不能有 import/export/JSX，组件用 `React.createElement` 搭；`tsconfig.client.json` 单独编译，`dist/client.js` 就是发布物本身，不需要额外打包器或运行时依赖。
+**Why the client half is a single file.** DSH's browser module loader loads one static script per package: `window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`, and the factory does `require('react')` from the module table. `src/client.ts` therefore cannot have import/export/JSX, and components are built with `React.createElement`; `tsconfig.client.json` compiles it separately, and `dist/client.js` is the publishable artifact itself, needing no extra bundler or runtime dependency.
 
-**为什么 `dist/` 不入库。** 它只是构建产物，提交它会带来合并冲突和“源码与产物不同步”的假象；`prepack`/`prepublishOnly` 在发布前重建，npm 包自带 `dist/`。从仓库软链安装的 profile 必须先 `pnpm run build`，否则找不到 `dist/index.js`。
+**Why `dist/` is not checked in.** It is only a build artifact, and committing it brings merge conflicts and the illusion that “source and artifact are out of sync”; `prepack`/`prepublishOnly` rebuild before publishing, and the npm package ships `dist/`. A profile installed by symlink from the repository must run `pnpm run build` first, or `dist/index.js` cannot be found.
 
-**为什么回合末才发。** 回合结束才有最终结果和最后一条助手文本，`notify` 工具因此把消息排队而不是立刻弹：不打断模型工作，也不在用户还看着页面时抢注意力；同一回合只有一次自动兜底，队列里也只有一个决定（后写覆盖先写）。审批/提问是唯一的中途例外，因为那时用户必须行动；它消费队列并打标，避免回合末重复。
+**Why it is sent only at the end of a turn.** Only when the turn ends are the final result and the last assistant text available, so the `notify` tool queues the message instead of popping immediately: it does not interrupt the model's work, nor grab attention while the user is still looking at the page; each turn has only one automatic fallback, and the queue holds only one decision (a later write overwrites an earlier one). Approvals/questions are the only mid-turn exception, because then the user has to act; they consume the queue and set the mark, avoiding a repeat at the end of the turn.
 
-**为什么通知文案在代码里而不是 locale 文件。** Host 和浏览器两个半边运行在不同进程，没有共享的 locale 运行时；`locale/*.json` 只供 DSH 插件列表显示标题/描述，插件自己写的句子放在 `src/i18n.ts`（Host）和 `client.ts` 的 `UI_TEXT`（页面）里，各自跟 `language` / 界面语言走。
+**Why notification copy lives in code rather than locale files.** The Host and browser halves run in different processes with no shared locale runtime; `locale/*.json` only supplies the titles/descriptions that the DSH plugin list displays, so the sentences the plugin writes itself live in `src/i18n.ts` (Host) and in `client.ts`'s `UI_TEXT` (page), each following `language` / the interface language.
 
-## 9. 连接器通道（飞书）
+## 9. The connector channel (Feishu)
 
-飞书通道是 `delivery.notify` 的第二条出口，不是 `turn.ts` 的另一种决策：回合末仍然只决定“这条通知要不要发”，presence 门禁和主开关也只判一次；放行之后，`delivery.send` 先调 `sendViaConnector(message)`，再 spawn 桌面通知。两条通道都是异步的，互不等待。
+The Feishu channel is the second outlet of `delivery.notify`, not another kind of decision in `turn.ts`: at the end of the turn it still only decides “whether to send this notification”, and the presence gate and the master switch are also judged only once; once released, `delivery.send` first calls `sendViaConnector(message)` and then spawns the desktop notification. Both channels are asynchronous and do not wait on each other.
 
-- **触发**：每一条已经通过主开关和 presence 门的通知（自动兜底、排队消息、审批、提问都算）都会额外发一份，只要 per-delivery 现读的 `feishuSend` 为真。`feishuTarget` 为空时发给当前登录账号。
-- **文本**：`connectorText(title, body)` 复用通知的两个槽，标题一行、正文一行，`oneLine` 拍平后最多 2000 个字符（截断时 1999 个字符 + `…`）。
-- **账号与命令**：优先找 `@larksuite/cli` 包内的 `lark-cli`（`@deepseek-ai/dsh-feishu` 安装并登录的那一份），其次 `PATH`；探测是 `lark-cli auth status --verify --json`（结果缓存 30 秒，并发共享），发送是 `lark-cli im +messages-send --text <text> --user-id <ou_…> --format json`，或 `--chat-id <oc_…>`。
-- **失败隔离**：连接器不可用/未登录/发送失败只记 `connector-skipped` 或 `connector-failed`；桌面弹窗照发，`delivery` 也不会 reject。探测本身记 `connector-probe`。
-- **门控顺序**：presence 在 `delivery.notify` 里先执行，被判定“正在看”时桌面和飞书都不发；不存在“桌面静默但飞书照发”的路径。
+- **Trigger**: every notification that has already passed the master switch and the presence gate (automatic fallback, queued message, approval, and question all count) is sent one more time, as long as the per-delivery live read of `feishuSend` is true. When `feishuTarget` is empty it goes to the currently signed-in account.
+- **Text**: `connectorText(title, body)` reuses the notification's two slots, one line for the title and one for the body; after `oneLine` flattens it, it is at most 2000 characters (on truncation, 1999 characters + `…`).
+- **Account and command**: it looks first for the `lark-cli` inside the `@larksuite/cli` package (the one `@deepseek-ai/dsh-feishu` installs and signs in), then in `PATH`; the probe is `lark-cli auth status --verify --json` (result cached for 30 seconds, shared across concurrent callers), and the send is `lark-cli im +messages-send --text <text> --user-id <ou_…> --format json`, or `--chat-id <oc_…>`.
+- **Failure isolation**: an unavailable connector, an unsigned-in account, or a failed send only records `connector-skipped` or `connector-failed`; the desktop popup still fires, and `delivery` does not reject either. The probe itself records `connector-probe`.
+- **Gating order**: presence runs first inside `delivery.notify`; when it judges “watching”, neither the desktop nor Feishu sends; there is no path where “the desktop is silent but Feishu still sends”.
 
-## 10. 边界与下一步
+## 10. Boundaries and next steps
 
-插件不处理弹窗点击回跳、通知中心历史、跨回合去重；桌面侧只通过系统命令“显示一条通知”，飞书侧只通过已授权的 `lark-cli` 发文本。presence 也不读系统空闲时间，只看页面心跳。去重只发生在单个回合内：`PendingDecision` 队列（最新一条）+ `announcedAt` 标记（审批/提问说过）+ 结果开关。
+The plugin does not handle click-through from the popup, notification-center history, or deduplication across turns; the desktop side does only “show one notification” through a system command, and the Feishu side sends only text through an authorized `lark-cli`. presence also does not read system idle time, only the page heartbeat. Deduplication happens only within a single turn: the `PendingDecision` queue (the latest one) + the `announcedAt` mark (an approval/question already spoke) + the result switches.
 
-下一份：`docs/modules.md` 逐个模块给出职责、接口、不变式、失败模式与测试位置。
+Next: `docs/modules.md` gives each module's responsibility, interface, invariants, failure modes, and test location one by one.
