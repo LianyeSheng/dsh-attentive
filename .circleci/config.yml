@@ -3,11 +3,6 @@ version: 2.1
 # CI has no desktop. The notification backends are exercised through the
 # injectable spawn helper and the browser half through its own unit tests, so
 # every job runs on a bare container.
-#
-# The bilingual pairing gate is not a job yet: six docs/*.md still have no
-# .zh.md counterpart, so a whole-corpus run would fail every build. Add it once
-# those pairs exist, or once the scope is narrowed in
-# .agents/se/scripts/docs/translation-pairing.manifest.json.
 
 executors:
   node-24:
@@ -77,8 +72,17 @@ jobs:
               python3 .agents/se/scripts/decisions/verify.py
             fi
 
+  docs:
+    executor: python-3-13
+    steps:
+      - checkout
+      - run:
+          name: Check bilingual document pairs
+          command: python3 .agents/se/scripts/docs/verify_translation_pairing.py
+
 workflows:
   verify:
     jobs:
       - check
       - gates
+      - docs
