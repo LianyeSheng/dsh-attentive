@@ -1,284 +1,286 @@
-# 模块技术设计
+# Module technical design
 
-这份文件逐个模块回答四件事：它负责什么、对外暴露什么、必须一直成立的不变式、会怎样失败，以及这些行为被哪些测试固定住。建议先读 `docs/architecture.md` 的全景，再按这里的顺序读代码：`config.ts` → `turn.ts` → `delivery.ts` → `presence.ts` → `tool.ts` → `notify.ts` → 语言/资产/文本辅助 → `connectors/feishu.ts` → `index.ts` 的接线。
+English | [中文](/docs/modules.zh.md)
 
-约定：下面的签名取自实现，Host 实际传入的值可能更宽（`unknown`），模块内部负责收敛；所有模块都只从 `types.ts` 取 DSH 的结构类型，不静态依赖 DSH 包。
+This file answers four questions module by module: what it is responsible for, what it exposes, which invariants must always hold, how it fails, and which tests pin these behaviors down. Read the overview in `docs/architecture.md` first, then read the code in this order: `config.ts` → `turn.ts` → `delivery.ts` → `presence.ts` → `tool.ts` → `notify.ts` → the language/asset/text helpers → `connectors/feishu.ts` → the wiring in `index.ts`.
 
-## 跨模块契约
+Convention: the signatures below are taken from the implementation, and the values the Host actually passes may be wider (`unknown`), with each module narrowing them internally; every module takes DSH structural types only from `types.ts` and never statically depends on a DSH package.
 
-- **依赖方向是单向的**：`index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/icons/config` → `platform/*` → `run.ts`；`delivery` 另外依赖 `connectors/feishu.ts` 的 `connectorText`。`turn` 不 import `delivery` 的实现，只接收一个 `Notify` 函数；`delivery` 也不 import `turn`。
-- **一个桌面出口**：所有 popup 与音效只经过 `delivery.notify`；`turn.ts`、`tool.ts`、`presence.ts` 都不 spawn、不碰 `node:child_process`。飞书是 `delivery.send` 内部触发的附加出口，同样不在回合逻辑里。测试因此可以用一个 `Notify` 假函数替换整条桌面投递链，再用一个假 `Connector` 观察附加通道。
-- **一次决策一个快照**：`turn/end`、`observeApproval`、`observeQuestion` 和 `delivery` 的每次投递都调用 `options.current()`；volatile 字段的“最新值”只在这类快照里出现，不存在跨决策的缓存。
-- **键的约定**：队列、`announcedAt`、`lastSeen` 用 `String(session.id)`；`turns` 状态用 Host 传入的 Session 对象；`notify` 入队用 `exec.agent.id`。这三者在运行时通常是同一个 id，但写入点不同。
-- **文本只有一个方向**：模型产出的 Markdown 在 `plainText/oneLine/truncate` 清洗后进入 `notify`，平台层只做转义（AppleScript/PowerShell/XML），不再做文案判断。
-- **日志是契约**：`debugLog` 的 `event` 名与字段被 README、测试和排障流程引用，改名前先查 `docs/development.md` 的测试表。
+## Cross-module contracts
+
+- **Dependency direction is one-way**: `index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/icons/config` → `platform/*` → `run.ts`; `delivery` additionally depends on `connectorText` from `connectors/feishu.ts`. `turn` does not import the implementation of `delivery` and only receives a `Notify` function; `delivery` does not import `turn` either.
+- **One desktop outlet**: every popup and every sound goes through `delivery.notify` only; `turn.ts`, `tool.ts` and `presence.ts` do not spawn and do not touch `node:child_process`. Feishu is an additional outlet triggered inside `delivery.send`, and it is likewise not part of the turn logic. Tests can therefore replace the whole desktop delivery chain with one fake `Notify` function and observe the additional channel with one fake `Connector`.
+- **One snapshot per decision**: every `turn/end`, `observeApproval`, `observeQuestion` and every `delivery` send calls `options.current()`; a volatile field's "latest value" appears only in such a snapshot, and no cache spans decisions.
+- **Key conventions**: queues, `announcedAt` and `lastSeen` use `String(session.id)`; `turns` state uses the Session object the Host passes; `notify` enqueues by `exec.agent.id`. At runtime these three are usually the same id, but the write points differ.
+- **Text has only one direction**: the Markdown the model produces is cleaned by `plainText/oneLine/truncate` and then enters `notify`; the platform layer only escapes (AppleScript/PowerShell/XML) and makes no copy decisions.
+- **Logs are a contract**: `debugLog`'s `event` names and fields are referenced by the README, the tests and the troubleshooting flow; before renaming one, check the test table in `docs/development.md`.
 
 ## `config.ts`
 
-- **职责**：定义 37 项选项与默认值；把 loader row 的手写 `config` 容错解析成完整的 `Options`；解引用 volatile 字段；为每次决策提供最新快照；声明设置表单的 schema。
-- **对外接口**：
-  - `interface Options`（37 个字段）、`const DEFAULTS: Options`。
-  - `resolveOptions(config: unknown): Options`。
-  - `interface OptionSource { current(): Options }`、`createOptionSource(config: unknown): OptionSource`。
-  - `Config: unknown`（schemastery 对象；没有 DSH 安装时为 `undefined`）。
-- **关键不变式**：
-  - `DEFAULTS` 既是文档又是每个字段的兜底；`resolveOptions` 以它的键集合为准，未知键直接忽略。
-  - 类型规则只有三条：布尔必须严格布尔；数字必须 `Number.isFinite(value) && value >= 0`；字符串必须严格字符串。其它一律回退默认值。`null`、数组、非对象 config 等价于“全默认”。
-  - `dereference(raw)`：值是对象且 `get` 是函数时，以该对象为 `this` 调用 `get()`；抛错当作 `undefined`（随后回退默认值）；没有 `get` 的对象原样返回，随后通常因类型不符回退。
-  - 不做 schema 级校验：`presenceWindowMs: 20`、`language: 'fr'` 这类手写值能通过解析（前者在 presence 里是 20 ms，后者在 `resolveLocale` 里等价于 auto）。schema 的 `min/max/union` 只约束设置页写入。
-  - `Config` 只声明 14 个 volatile 字段（包含 `feishuSend`、`feishuTarget`），全部带 `.default(...)` 和 `.volatile()`；没有 schemastery 时 `Config` 保持 `undefined`，激活照常。
-  - `createOptionSource` 不缓存：`current()` 每次都重跑 `resolveOptions`，因此 volatile 引用被原地改写后，下一次决策立刻看到新值。
-  - schemastery 通过 `createRequire(process.argv[1] ?? import.meta.url)` 从 Host 入口解析，而不是静态 import。
-- **失败模式**：任何字段形状异常都退回默认值，激活不会因 config 失败；volatile 引用的 `get()` 抛错只损失该字段；没有 DSH 安装时只是没有设置表单。
-- **被测在哪**：`test/notify.test.js` 的 `resolveOptions keeps defaults and ignores malformed overrides`、`resolveOptions follows live Config references...`、`createOptionSource re-reads the live fields on every call`、`debugPresence is a defaulted option and a live Host field`；`test/plugin.test.js` 的 “live” 系列（设置变更不重载）与 `switching feishuSend on applies to the next completed turn`。
+- **Responsibility**: define the 37 options and their defaults; parse the loader row's hand-written `config` tolerantly into a complete `Options`; dereference volatile fields; provide the latest snapshot for each decision; declare the schema of the settings form.
+- **Public interface**:
+  - `interface Options` (37 fields), `const DEFAULTS: Options`.
+  - `resolveOptions(config: unknown): Options`.
+  - `interface OptionSource { current(): Options }`, `createOptionSource(config: unknown): OptionSource`.
+  - `Config: unknown` (the schemastery object; `undefined` when DSH is not installed).
+- **Key invariants**:
+  - `DEFAULTS` is both the documentation and every field's fallback; `resolveOptions` takes its key set as the source of truth and ignores unknown keys outright.
+  - There are only three type rules: a boolean must be strictly boolean; a number must satisfy `Number.isFinite(value) && value >= 0`; a string must be strictly a string. Everything else falls back to the default. `null`, an array and a non-object config all mean "all defaults".
+  - `dereference(raw)`: when the value is an object whose `get` is a function, call `get()` with that object as `this`; a throw counts as `undefined` (and then falls back to the default); an object without `get` is returned as is and then usually falls back on a type mismatch.
+  - No schema-level validation: hand-written values such as `presenceWindowMs: 20` and `language: 'fr'` pass parsing (the former is 20 ms inside presence, the latter is equivalent to auto inside `resolveLocale`). The schema's `min/max/union` constrain only what the settings page writes.
+  - `Config` declares only the 14 volatile fields (including `feishuSend` and `feishuTarget`), all carrying `.default(...)` and `.volatile()`; without schemastery `Config` stays `undefined` and activation proceeds as usual.
+  - `createOptionSource` caches nothing: `current()` reruns `resolveOptions` every time, so once a volatile reference is rewritten in place, the next decision sees the new value immediately.
+  - schemastery is resolved through `createRequire(process.argv[1] ?? import.meta.url)` from the Host entry, not through a static import.
+- **Failure modes**: any malformed field shape falls back to the default, so activation never fails because of config; a throwing `get()` on a volatile reference loses only that field; without a DSH installation there is simply no settings form.
+- **Where it is tested**: `resolveOptions keeps defaults and ignores malformed overrides`, `resolveOptions follows live Config references...`, `createOptionSource re-reads the live fields on every call` and `debugPresence is a defaulted option and a live Host field` in `test/notify.test.js`; the "live" series in `test/plugin.test.js` (a settings change does not reload) and `switching feishuSend on applies to the next completed turn`.
 
 ## `turn.ts`
 
-- **职责**：维护每个 Session 的回合状态（首个 prompt 作为标题回退、最后助手文本作为正文、回合开始时间）；保存 lead 通过 `notify` 工具排队的决定；在 `turn/end` 按固定顺序做通知决策；在审批/提问中途观察并打出“已提醒”标记。
-- **对外接口**：
-  - `TurnState { label, detail, startedAt }`。
-  - `PendingDecision { skip?: true; title?; body?; level?; withSound?; seq? }`。
-  - `TurnQueue { setPending(agentId, decision); hasPending(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`。
-  - `TurnTracker extends TurnQueue`，另有 `stateFor(session)`、`sessionTitleOf(session, state, active?)`、`handleEvent(session, event)`、`observeApproval(request?)`、`observeQuestion(request?)`、`forget(session)`、`clear()`。
-  - `createTurnTracker({ ctx, options, record, notify })`。
-- **关键不变式**：
-  - `turns` 以 **Session 对象身份**为键（`Map<Session, TurnState>`），队列和标记以 `String(session.id)` 为键。Host 必须为同一 Session 传入稳定的对象，否则 `startedAt/detail` 会分叉；测试里始终复用同一个 `session` 对象。
-  - `handleEvent` 入口先检查 `activation.enabled`，再检查 `activation.leadOnly && session.header.origin === 'subagent'`；这两项在 tracker 创建时快照（即插件激活时），不随 volatile 变化。
-  - `user/message`：只在 `label === ''` 时写入 `textOf(content)`；`assistant/message`：`oneLine(text) !== ''` 时覆盖 `detail`，所以永远保留最后一条非空助手文本。
-  - 事件表固定为四种，其它 `event.type` 被忽略：
+- **Responsibility**: maintain each Session's turn state (the first prompt as the title fallback, the last assistant text as the body, the turn start time); hold the decisions the lead queues through the `notify` tool; make the notification decision at `turn/end` in a fixed order; observe approvals and questions mid-turn and stamp the "already reminded" mark.
+- **Public interface**:
+  - `TurnState { label, detail, startedAt }`.
+  - `PendingDecision { skip?: true; title?; body?; level?; withSound?; seq? }`.
+  - `TurnQueue { setPending(agentId, decision); hasPending(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`.
+  - `TurnTracker extends TurnQueue`, plus `stateFor(session)`, `sessionTitleOf(session, state, active?)`, `handleEvent(session, event)`, `observeApproval(request?)`, `observeQuestion(request?)`, `forget(session)`, `clear()`.
+  - `createTurnTracker({ ctx, options, record, notify })`.
+- **Key invariants**:
+  - `turns` is keyed by **Session object identity** (`Map<Session, TurnState>`), while queues and marks are keyed by `String(session.id)`. The Host must pass a stable object for the same Session, otherwise `startedAt/detail` drift apart; tests always reuse the same `session` object.
+  - `handleEvent` checks `activation.enabled` first and then `activation.leadOnly && session.header.origin === 'subagent'`; both are snapshotted when the tracker is created (that is, when the plugin activates) and do not follow volatile changes.
+  - `user/message`: writes `textOf(content)` only when `label === ''`; `assistant/message`: overwrites `detail` when `oneLine(text) !== ''`, so the last non-empty assistant text is always kept.
+  - The event table is fixed to four kinds; every other `event.type` is ignored:
 
-| `event.type` | 读取的字段 | 效果 |
+| `event.type` | Field read | Effect |
 | --- | --- | --- |
-| `user/message` | `event.data.content` | 首个非空 prompt 存为 `state.label` |
-| `assistant/message` | `event.data.message.content` | 最后一个非空文本存为 `state.detail` |
-| `turn/start` | 无 | `startedAt = Date.now()`；清空该 Session 的队列与 `announcedAt` |
-| `turn/end` | `event.data.reason` | 进入 `endTurn`，消费状态并清理 |
+| `user/message` | `event.data.content` | The first non-empty prompt is stored as `state.label` |
+| `assistant/message` | `event.data.message.content` | The last non-empty text is stored as `state.detail` |
+| `turn/start` | none | `startedAt = Date.now()`; clears this Session's queue and `announcedAt` |
+| `turn/end` | `event.data.reason` | Enters `endTurn`, consumes the state and cleans up |
 
-  - 审批与提问共享同一套默认槽位，但正文来源不同：
+  - Approvals and questions share the same default slots, but the body sources differ:
 
-| 请求 | 默认标题 | 默认正文 | 队列 |
+| Request | Default title | Default body | Queue |
 | --- | --- | --- | --- |
-| `approval/request` | Session 标题，缺省 `FALLBACK_TITLE` | `text.approval({ tool, reason })`，空则 `text.approvalFallback` | 消费本回合决定，`skip` 被丢弃 |
-| `user-questions/request` | 同上 | 第一条 `questions[0].question`，空则 `text.questionFallback` | 同上 |
+| `approval/request` | Session title, `FALLBACK_TITLE` when absent | `text.approval({ tool, reason })`, `text.approvalFallback` when empty | Consumes this turn's decision; `skip` is discarded |
+| `user-questions/request` | same as above | The first `questions[0].question`, `text.questionFallback` when empty | same as above |
 
-  两者都把 cue 固定为 `attention`，并在 `notify` 之后对存在的 Session 调 `markAnnounced`。
-  - `turn/start` 设 `startedAt = Date.now()`，并清空该 Session 的 `pending` 与 `announcedAt`；`turn/end` 由 `endTurn` 消费状态并清理。
-  - `setPending` 先 `writeSeq += 1`，再把 `{...decision, seq: writeSeq}` 放入；调用方不能伪造更新的序号。同一 Session 的旧决定被覆盖（每回合只保留最新一条）。
-  - `markAnnounced(id)` 记录的是**当时的 `writeSeq`**，不是刚被消费的那条决定的 `seq`；因此“审批后新写的决定”（`seq > announced`）可被区分出来，而被审批消费掉的旧决定满足 `seq <= announced`。
-  - `announcedAt` 在 `turn/start`、`turn/end`、`forget`、`clear` 都会清除；`wasAnnounced` 只在当前回合内为真。
-  - `sessionTitleOf` 优先 `ctx.sessionTitle.get(session)?.title`（`oneLine` 非空才用），任何异常都回退到首个 prompt；两者都截到 `labelMaxChars`。
-  - `waitingOnChildren` 只看 `agent.status === 'running'` 且不是本 Session 的 agent，沿 `agent.session.header.parentSession` 向上找祖先，带 `seen` 集合防环；找到 root 即视为“lead 只是在等”。
-  - `observeApproval/observeQuestion` 先检查 `enabled` 和 `notifyOnAttention`，再 `takePending`；条件不满足时**不消费**队列。两者整体包在 `try/catch` 里，观察失败绝不能破坏 Host 的 waterfall。
-  - `slot(value, fallback)`：lead 的槽位先 `plainText(oneLine())`，空串用默认；审批 cue 固定 `attention`，与 lead 的 `level` 无关。
-  - 审批的 reason 按当前语言取：`locale === 'zh'` 用 `displayReason.zh ?? .en ?? reason`，否则 `en ?? zh ?? reason`；正文用 `text.approval({tool, reason}) || text.approvalFallback`。提问取第一条 `questions[0].question`，空则 `questionFallback`。
-- **`endTurn` 的决策顺序**（与代码一致，与文件头注释的概述顺序不同）：
-  1. `active = options.current()`、`resolveText`、`elapsedMs`（`startedAt === 0` → `Infinity`）、`snapshot`。
-  2. 取 `queued = takePending(key)`、`announced = announcedAt.get(key)` 并删除标记；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail/startedAt`。
-  3. `plan = planNotification(...)`（结果开关不满足时为 `null`）。
-  4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`，返回。
-  5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`，返回。
-  6. `queued !== undefined && !queued.skip` → `queued-send`；`cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`；`notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`，返回。
-  7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`，返回。
-  8. `plan === null` → 返回（结果开关决定静默）。
-  9. `!autoOutcome && elapsedMs < active.minTurnMs` → 返回。
-  10. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`，返回。
-  11. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
-- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `minTurnMs`、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`minTurnMs`、`children-running`、`skip`、`announced` 都适用。
-- **`seq` 与 `announced` 的四个例子**：没有队列时被审批打标 `N`，回合末 `queued` 为 `undefined`、`announced = N` → 步骤 7 静默；队列 `seq = N` 被审批打标 `N` → 步骤 5 静默；审批后又写一条 `seq = N+1` → 步骤 5 不成立、步骤 6 发送；审批请求没有 `agent.session` 时不取队列也不打标，回合末照常。
-- **失败模式**：`sessionTitle` 抛错只损失标题；观察函数从不抛；没有 `agent/session` 的审批用 `FALLBACK_TITLE` 且不消费/不打标；`turns`、`pending`、`announcedAt` 只在 `session/disposed` 或生命周期清理时释放，长 profile 里 Session 数量决定内存上限。
-- **被测在哪**：`test/plugin.test.js` 的绝大多数用例（68 项）走 `activate`/`apply` 间接覆盖：队列/槽位、方案 A、presence、`minTurnMs`、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
+  Both fix the cue to `attention` and, after `notify`, call `markAnnounced` on the Session when one exists.
+  - `turn/start` sets `startedAt = Date.now()` and clears this Session's `pending` and `announcedAt`; at `turn/end`, `endTurn` consumes the state and cleans up.
+  - `setPending` runs `writeSeq += 1` first and then stores `{...decision, seq: writeSeq}`; a caller cannot forge a newer sequence number. An older decision for the same Session is overwritten (only the latest one is kept per turn).
+  - `markAnnounced(id)` records the **`writeSeq` of that moment**, not the `seq` of the decision just consumed; as a result a "decision written after the approval" (`seq > announced`) can be told apart, while an old decision consumed by the approval satisfies `seq <= announced`.
+  - `announcedAt` is cleared on `turn/start`, `turn/end`, `forget` and `clear`; `wasAnnounced` is true only within the current turn.
+  - `sessionTitleOf` prefers `ctx.sessionTitle.get(session)?.title` (used only when `oneLine` is non-empty) and falls back to the first prompt on any exception; both are truncated to `labelMaxChars`.
+  - `waitingOnChildren` looks only at agents with `agent.status === 'running'` that are not this Session's own agent, walks ancestors upward through `agent.session.header.parentSession` with a `seen` set against cycles, and finding the root counts as "the lead is merely waiting".
+  - `observeApproval/observeQuestion` check `enabled` and `notifyOnAttention` first and then `takePending`; when the conditions are not met they do **not consume** the queue. Both are wrapped in `try/catch` as a whole, because a failing observation must never break the Host's waterfall.
+  - `slot(value, fallback)`: the lead's slot goes through `plainText(oneLine())` first and an empty string uses the default; the approval cue is fixed to `attention` regardless of the lead's `level`.
+  - The approval reason is taken in the current language: `locale === 'zh'` uses `displayReason.zh ?? .en ?? reason`, otherwise `en ?? zh ?? reason`; the body uses `text.approval({tool, reason}) || text.approvalFallback`. A question takes the first `questions[0].question` and falls back to `questionFallback` when empty.
+- **The decision order inside `endTurn`** (matching the code, not the summary order in the file-header comment):
+  1. `active = options.current()`, `resolveText`, `elapsedMs` (`startedAt === 0` → `Infinity`), `snapshot`.
+  2. Take `queued = takePending(key)` and `announced = announcedAt.get(key)`, and delete the mark; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail/startedAt`.
+  3. `plan = planNotification(...)` (`null` when the outcome switches are not satisfied).
+  4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`, return.
+  5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`, return.
+  6. `queued !== undefined && !queued.skip` → `queued-send`; `cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`; `notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`, return.
+  7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`, return.
+  8. `plan === null` → return (the outcome switches decide on silence).
+  9. `!autoOutcome && elapsedMs < active.minTurnMs` → return.
+  10. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`, return.
+  11. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
+- **Where `autoOutcome` draws the line**: `error/blocked/max-tokens` skip the lead's `skip`, skip the presence gate, skip `minTurnMs`, skip `children-running` and skip the `announced` interception; they still obey their own outcome switches, though — with `notifyOnError: false` `plan === null` and the automatic fallback stays silent at step 8. If the queue holds a non-skip message at that point, step 6 sends it first (with `levelCue`). `aborted` is **not** an `autoOutcome`, so presence, `minTurnMs`, `children-running`, `skip` and `announced` all apply to it.
+- **Four examples of `seq` and `announced`**: with no queue, an approval stamps `N`, and at the end of the turn `queued` is `undefined` with `announced = N` → step 7 stays silent; a queue entry with `seq = N` stamped `N` by the approval → step 5 stays silent; a decision with `seq = N+1` written after the approval → step 5 does not hold and step 6 sends; an approval request without `agent.session` neither takes the queue nor stamps it, and the end of the turn proceeds as usual.
+- **Failure modes**: a throwing `sessionTitle` loses only the title; the observer functions never throw; an approval without `agent/session` uses `FALLBACK_TITLE` and neither consumes nor stamps; `turns`, `pending` and `announcedAt` are released only on `session/disposed` or lifecycle cleanup, so the number of Sessions bounds memory in a long-lived profile.
+- **Where it is tested**: the vast majority of the `test/plugin.test.js` cases (68) cover it indirectly through `activate`/`apply`: queues/slots, plan A, presence, `minTurnMs`, children, live fields, title fallback, the reminder switch and the Feishu channel wiring. `turn.ts` is not among the public exports of `index.ts`, so it has no direct unit test.
 
 ## `delivery.ts`
 
-- **职责**：插件唯一的投递入口。一次调用完成 presence 门禁、组装平台请求、spawn 通知、按 DND 策略播放 cue、按需把同一条文本交给连接器、写 debug 日志；上层模块只组合文本，不碰进程。
-- **对外接口**：
-  - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`。
-  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`。
-  - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`。
-  - `Delivery { notify; dispose() }`、`createDelivery(deps)`、`createRecorder(file): Recorder`；`deps.connector?: Connector`。
-- **关键不变式**：
-  - `notify` 在 `initial.enabled === false` 或 `notification === null` 时直接返回；`enabled` 是创建时快照。
-  - presence 门禁只在“有 session 且 `ignorePresence !== true`”时执行；被拦下记 `presence-watching`。`ignorePresence` 只由 `turn.ts` 对 `autoOutcome` 传入。
-  - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由 `notification.sound` 选；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
-  - `sendViaConnector` 每投递现读 `feishuSend` 与 `feishuTarget`；`feishuSend` 为假直接返回，`connector` 缺失记 `connector-skipped / connector not wired`。文本由 `connectorText(title, body)` 生成；连接器 Promise 的 `ok/unsupported/失败/reject` 分别记 `connector-sent`/`connector-skipped`/`connector-failed`，从不让异常逃出。
-  - cue 与通知并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
-  - `respectDnd` 每次现读；DND 探测 2 秒缓存、并发请求共享同一个 in-flight Promise；探测失败按“未开启”处理（失败开放），只有 `probe` 非空才记 `dnd-probe-failed`。
-  - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/connector-sent/connector-skipped/connector-failed`。
-  - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
-- **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
-- **被测在哪**：`test/plugin.test.js` 的发送/音效/勿扰/presence/volume/disabled 用例，加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
+- **Responsibility**: the plugin's only delivery entry. One call completes the presence gate, assembles the platform request, spawns the notification, plays the cue under the DND policy, hands the same text to the connector when needed and writes the debug log; upper modules only compose text and never touch a process.
+- **Public interface**:
+  - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`.
+  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`.
+  - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`.
+  - `Delivery { notify; dispose() }`, `createDelivery(deps)`, `createRecorder(file): Recorder`; `deps.connector?: Connector`.
+- **Key invariants**:
+  - `notify` returns immediately when `initial.enabled === false` or `notification === null`; `enabled` is the snapshot taken at creation.
+  - The presence gate runs only when there is a session and `ignorePresence !== true`; a suppressed notification records `presence-watching`. `ignorePresence` is passed only by `turn.ts`, for `autoOutcome`.
+  - `send` cleans the title once more with `plainText` and leaves the body as it is (compose already flattened it); the icon is chosen by `notification.sound`; `appName`, `urgency` and `timeoutMs` use the snapshot taken at creation. It then calls `sendViaConnector(message)` first and spawns the desktop notification afterwards; the connector is not awaited and does not affect the desktop path.
+  - `sendViaConnector` reads `feishuSend` and `feishuTarget` fresh on every delivery; a falsy `feishuSend` returns immediately, and a missing `connector` records `connector-skipped / connector not wired`. The text comes from `connectorText(title, body)`; the connector Promise's `ok/unsupported/failure/reject` outcomes record `connector-sent`/`connector-skipped`/`connector-failed` respectively, and an exception never escapes.
+  - Cue and notification run in parallel: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; when `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
+  - `respectDnd` is read fresh every time; the DND probe caches for 2 seconds and concurrent requests share the same in-flight Promise; a failed probe is treated as "not enabled" (fail open), and `dnd-probe-failed` is recorded only when `probe` is non-empty.
+  - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/connector-sent/connector-skipped/connector-failed`.
+  - In the notification result `code === undefined` counts as "the platform never started at all" and records `failed`; everything else (including a non-zero code) records `sent`, with `code/signal/stderr` recorded as is. Note that the three platforms differ in their `delivered` detail: Linux omits `code` when spawn fails, while macOS/Windows carry `code: null`, so on those two a spawn failure lands as `sent` (`code: null`) — an actual behavior worth knowing when reading the logs.
+- **Failure modes**: `backend.notify` throwing synchronously → `spawn-failed`; a rejected Promise → `failed`; a cue spawn/play failure affects only the sound; an unavailable connector records one `connector-skipped` line and neither resends nor silences the desktop notification; when the log file is not writable, `appendFile(...).catch(() => {})` swallows it silently.
+- **Where it is tested**: the send/sound/DND/presence/volume/disabled cases in `test/plugin.test.js`, plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
 
 ## `presence.ts`
 
-- **职责**：订阅 DSH 的 sessionStatus 心跳流，记录每个 Session 最近一次“页面在看”的时间，并回答 `watching(session)`。
-- **对外接口**：`Presence { watching(session: Session | undefined): boolean; stop(): void }`、`createPresence(ctx, options, record)`。
-- **关键不变式**：
-  - `watchPresence` 是激活时快照：为 false 或没有 `sessionStatus` 服务时完全不订阅，`watching` 永远 false。
-  - 只有 `frame.type === 'changed'` 且 `frame.state !== undefined` 才更新 `lastSeen`；`baseline` 是重放，不算活的心跳。
-  - `watching` 每次现读 `presenceWindowMs`：`lastSeen` 存在且 `now - at <= presenceWindowMs`；`session === undefined` 永远 false。
-  - 订阅通过 `AbortController` 随插件卸载 abort；`stop()` 置 `stopped`、清空 `lastSeen`。
-- **失败模式**：`follow()` 抛错时记 `presence-failed` 并 `logger.warn`，presence 关闭但插件继续；`lastSeen` 不主动回收旧 Session（只在 `stop()` 清空），数量上限是见过的 Session 数。
-- **被测在哪**：`test/plugin.test.js` 的新鲜/过期/其它 Session/baseline/失败/`watchPresence: false` 用例；浏览器侧的帧生产者在 `test/client.test.js`。
+- **Responsibility**: subscribe to DSH's sessionStatus heartbeat stream, record when each Session was last being watched on the page, and answer `watching(session)`.
+- **Public interface**: `Presence { watching(session: Session | undefined): boolean; stop(): void }`, `createPresence(ctx, options, record)`.
+- **Key invariants**:
+  - `watchPresence` is the activation snapshot: when it is false or there is no `sessionStatus` service, nothing is subscribed at all and `watching` is always false.
+  - `lastSeen` is updated only when `frame.type === 'changed'` and `frame.state !== undefined`; `baseline` is a replay and does not count as a live heartbeat.
+  - `watching` reads `presenceWindowMs` fresh every time: `lastSeen` exists and `now - at <= presenceWindowMs`; `session === undefined` is always false.
+  - The subscription is aborted with the plugin through an `AbortController`; `stop()` sets `stopped` and clears `lastSeen`.
+- **Failure modes**: when `follow()` throws it records `presence-failed` and calls `logger.warn`, so presence switches off but the plugin keeps running; `lastSeen` does not reclaim old Sessions (only `stop()` clears it), so its upper bound is the number of Sessions seen.
+- **Where it is tested**: the fresh/stale/other-Session/baseline/failure/`watchPresence: false` cases in `test/plugin.test.js`; the browser-side frame producer is in `test/client.test.js`.
 
 ## `tool.ts`
 
-- **职责**：注册 `notify` 工具；把成员的该工具摘除并加 guard；向 lead 注入常驻调用策略与“本回合还没决定”的提醒。
-- **对外接口**：
-  - `NOTIFY_GUIDANCE`、`DECISION_REMINDER`（字符串常量）。
-  - `registerNotifyTool(ctx, options, turns)`、`registerMemberMasks(ctx, options, record)`、`registerGuidance(ctx, options, turns)`。
-  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`、`ToolDefinition`。
-- **关键不变式**：
-  - 只有 `options.tool` 为真才注册工具。输入规则：`title` 超过 120 个码点直接抛错（`Array.from` 计数）；`body` `slice(0, 500)`；`level` 必须是 `LEVELS` 的键，否则默认 `success`；`sound !== false` 才播放；`skip: true` 优先。
+- **Responsibility**: register the `notify` tool; remove that tool from members and add a guard; inject into the lead the standing call policy and the "no decision yet this turn" reminder.
+- **Public interface**:
+  - `NOTIFY_GUIDANCE`, `DECISION_REMINDER` (string constants).
+  - `registerNotifyTool(ctx, options, turns)`, `registerMemberMasks(ctx, options, record)`, `registerGuidance(ctx, options, turns)`.
+  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`, `ToolDefinition`.
+- **Key invariants**:
+  - The tool is registered only when `options.tool` is truthy. Input rules: `title` longer than 120 code points throws outright (`Array.from` counting); `body` is `slice(0, 500)`; `level` must be a key of `LEVELS`, otherwise `success`; the sound plays only when `sound !== false`; `skip: true` wins.
 
-| 参数 | 类型 | 规则 |
+| Parameter | Type | Rule |
 | --- | --- | --- |
-| `title` | string | 最多 120 个码点，超出抛错；空则用 Session 标题 |
-| `body` | string | 截到 500 字符后再 `plainText/oneLine`；空则用回合摘要 |
-| `skip` | boolean | `true` 时只入队 `{ skip: true }`，不发送 |
-| `level` | enum | `success`/`info`/`warning`/`error`，决定图标与 cue；未知值按 `success` |
-| `sound` | boolean | 只有显式 `false` 静音；默认 `true` |
+| `title` | string | At most 120 code points, throws when exceeded; empty uses the Session title |
+| `body` | string | Truncated to 500 characters and then passed through `plainText/oneLine`; empty uses the turn summary |
+| `skip` | boolean | `true` enqueues only `{ skip: true }` and does not send |
+| `level` | enum | `success`/`info`/`warning`/`error`, deciding the icon and cue; unknown values count as `success` |
+| `sound` | boolean | Only an explicit `false` mutes the sound; the default is `true` |
 
-  - 入队键是 `exec.agent.id`，不是 session id；没有 `exec.agent` 时照样返回工具结果但不入队（测试里通过 `{ agent: { id: 's1' } }` 入队）。
-  - 工具的 `render` 用注册时捕获的 `options` 调 `resolveText`。因为 `language` 是 volatile，这里有一个已知例外：详情页改语言后，弹窗和面板立刻变，但工具在 transcript 里的回执要等插件重载。
-  - 成员摘除仅在 `leadOnly` 为真时启用：`agent/created`（`{ global: true }`）对 `origin === 'subagent'` 的 agent 调 `agent.ctx.tools.restrict({ deny: ['notify'] })`；`agent/disposed` 释放对应的 disposer；激活时已存在的成员立即补摘；`ctx.tools.guard` 拒绝成员对 `notify` 的残留调用，错误码 `NOTIFY_LEAD_ONLY`。
-  - 指导语只在 `guidance && tool` 时注册（任一项为 false 都没有）：`systemPrompt.section` 的 `order` 是 3200，`systemPrompt.context` 的 `order` 是 130；两者对 `origin === 'subagent'` 的 Session 返回空串。提醒在 `hasPending(session.id) || wasAnnounced(session.id)` 时返回空串。
-- **失败模式**：`agent.ctx` 缺失导致 `restrict` 抛错 → 记 `tool-hide-failed`，不影响激活；guard 只在工具也开启时注册；工具关闭时指导语一并消失（这是代码行为，与“guidance 独立”的直觉相反）。
-- **被测在哪**：`test/plugin.test.js` 的工具入队、槽位、成员摘除、guard、指导语、提醒停止/恢复；`test/notify.test.js` 的 `NOTIFY_GUIDANCE`/`DECISION_REMINDER` 文本断言。
+  - The enqueue key is `exec.agent.id`, not the session id; without `exec.agent` the tool result is still returned but nothing is enqueued (the tests enqueue through `{ agent: { id: 's1' } }`).
+  - The tool's `render` calls `resolveText` with the `options` captured at registration. Because `language` is volatile, there is a known exception here: after the language changes on the detail page the popup and the panel change immediately, but the tool's receipt in the transcript waits for a plugin reload.
+  - Member removal is enabled only when `leadOnly` is truthy: `agent/created` (`{ global: true }`) calls `agent.ctx.tools.restrict({ deny: ['notify'] })` on agents with `origin === 'subagent'`; `agent/disposed` releases the matching disposer; members that already exist at activation are removed right away; `ctx.tools.guard` rejects a member's residual call to `notify` with the error code `NOTIFY_LEAD_ONLY`.
+  - Guidance is registered only when `guidance && tool` (false for either means neither): `systemPrompt.section` has `order` 3200 and `systemPrompt.context` has `order` 130; both return an empty string for Sessions with `origin === 'subagent'`. The reminder returns an empty string when `hasPending(session.id) || wasAnnounced(session.id)`.
+- **Failure modes**: a missing `agent.ctx` makes `restrict` throw → records `tool-hide-failed` and does not affect activation; the guard is registered only when the tool is on too; when the tool is off the guidance disappears along with it (that is the code's behavior, contrary to the intuition that guidance is independent).
+- **Where it is tested**: tool enqueue, slots, member removal, guard, guidance and reminder stop/resume in `test/plugin.test.js`; the `NOTIFY_GUIDANCE`/`DECISION_REMINDER` text assertions in `test/notify.test.js`.
 
 ## `notify.ts`
 
-- **职责**：把 `turn/end` 的 reason 变成一个默认通知计划；实现“标题 + 正文”两槽合成；定义 `LEVELS` 与 `FALLBACK_TITLE`。
-- **对外接口**：`planNotification(reason, snapshot, options, text): NotificationPlan | null`、`composeNotification(planned, override, cue): ComposedNotification`、`LEVELS`、`FALLBACK_TITLE`。
-- **关键不变式**：
-  - `completed` → `notifyOnCompleted`；标题 `titleCompleted` 或 Session 标题；正文最后助手文本；cue `completed`。
-  - `error` → `notifyOnError`；标题 `titleError`；正文 `clean(reason.error.message ?? snapshot.detail) || text.errorFallback`；cue `error`。
-  - `blocked`/`max-tokens` → `notifyOnAttention`；标题 `titleAttention`；正文固定 `text.blocked`/`text.maxTokens`；cue `attention`。
-  - `aborted` → `notifyOnAborted`；标题 `titleAttention`；正文空；cue `attention`。
-  - `interrupted`、`forked`、未知 kind → `null`，永不弹。
-  - 标题最终截到 120 字符，Session 标题先按 `labelMaxChars`，正文按 `detailMaxChars`；先 `plainText` 再 `oneLine`。
-  - `composeNotification` 逐槽覆盖：override 的空串/缺省保留默认；标题再截 120；正文只拍平不截断（lead 的 500 字上限在工具里）；cue 优先级 `cue ?? planned?.sound ?? null`。
-  - 计划标题绝不为空：为空时用 `FALLBACK_TITLE`（`'DSH'`）。
-  - `LEVELS` 与资产的对应关系：`success → completed → icons/ok.png + sounds/bounce.ogg`；`info`/`warning → attention → icons/attention.png + sounds/spring.ogg`；`error → error → icons/error.png + sounds/fail.ogg`。未知 cue 走完成图标且不播放。
-- **失败模式**：未知 cue 不会被当成错误：`iconFor` 回退到完成图标，`cueFor` 返回空串所以不播放；`composeNotification(null, {}, null)` 得到 `{title:'DSH', body:'', sound:null}`。兜底分支不会走到这里（步骤 8 已排除 `plan === null`），但 queued 分支可能：`autoOutcome` 且结果开关关闭时 `plan` 为 `null`，标题/正文仍可由 lead 的槽位或 `FALLBACK_TITLE` 组成。
-- **被测在哪**：`test/notify.test.js` 的计划/双语/槽位/长度/资产/`LEVELS` 用例；`test/plugin.test.js` 的端到端文案断言。
+- **Responsibility**: turn the `turn/end` reason into a default notification plan; implement the two-slot composition of "title + body"; define `LEVELS` and `FALLBACK_TITLE`.
+- **Public interface**: `planNotification(reason, snapshot, options, text): NotificationPlan | null`, `composeNotification(planned, override, cue): ComposedNotification`, `LEVELS`, `FALLBACK_TITLE`.
+- **Key invariants**:
+  - `completed` → `notifyOnCompleted`; title `titleCompleted` or the Session title; body the last assistant text; cue `completed`.
+  - `error` → `notifyOnError`; title `titleError`; body `clean(reason.error.message ?? snapshot.detail) || text.errorFallback`; cue `error`.
+  - `blocked`/`max-tokens` → `notifyOnAttention`; title `titleAttention`; body fixed to `text.blocked`/`text.maxTokens`; cue `attention`.
+  - `aborted` → `notifyOnAborted`; title `titleAttention`; empty body; cue `attention`.
+  - `interrupted`, `forked` and unknown kinds → `null`, never popping up.
+  - The title is finally truncated to 120 characters; the Session title goes through `labelMaxChars` first and the body through `detailMaxChars`; `plainText` first, then `oneLine`.
+  - `composeNotification` overrides slot by slot: an empty or absent override string keeps the default; the title is truncated to 120 again; the body is only flattened and never truncated (the lead's 500-character cap lives in the tool); cue priority is `cue ?? planned?.sound ?? null`.
+  - A planned title is never empty: an empty one uses `FALLBACK_TITLE` (`'DSH'`).
+  - How `LEVELS` map to assets: `success → completed → icons/ok.png + sounds/bounce.ogg`; `info`/`warning → attention → icons/attention.png + sounds/spring.ogg`; `error → error → icons/error.png + sounds/fail.ogg`. An unknown cue takes the completion icon and plays nothing.
+- **Failure modes**: an unknown cue is not treated as an error: `iconFor` falls back to the completion icon and `cueFor` returns an empty string so nothing plays; `composeNotification(null, {}, null)` yields `{title:'DSH', body:'', sound:null}`. The fallback branch never reaches this point (step 8 already excluded `plan === null`), but the queued branch can: with `autoOutcome` and the outcome switch off, `plan` is `null` while the title/body can still be composed from the lead's slots or `FALLBACK_TITLE`.
+- **Where it is tested**: the planning/bilingual/slot/length/asset/`LEVELS` cases in `test/notify.test.js`; the end-to-end copy assertions in `test/plugin.test.js`.
 
-## `i18n.ts` 与 `language.ts`
+## `i18n.ts` and `language.ts`
 
-- **职责**：`i18n.ts` 存双语常量、语言标签归一化和优先级；`language.ts` 探测 DSH 存的语言偏好并产出当前通知应使用的 `{locale, text, source}`。
-- **对外接口**：`Locale`、`Localized<T>`、`pick`、`normalizeLocale`、`resolveLocale(signals)`、`TEXT`、`textFor(locale)`；`readLocalePreference(ctx)`、`resolveText(ctx, options)`、`LocaleReading`、`ResolvedText`。
-- **关键不变式**：
-  - 只产出 `zh`/`en`；`normalizeLocale` 只把主标签 `zh` 认成中文，`zh-CN/zh_Hant/ZH` 都是中文，其它（含 `ja`、缺失）都是英文。
-  - `resolveLocale` 顺序：`override` 为 `zh`/`en` → DSH 偏好（`preference` 非空）→ `LC_ALL`/`LC_MESSAGES`/`LANG` → 英文。
-  - 偏好探测顺序：`clientModules.graph().entries` 中 id 匹配 `/(?:^|-)locale$/` 的行的 `config.preference`；否则 `settings.describe()` 中 `ns === 'locale'` 的 `value.preference`；否则 none。`readLocalePreference` 不缓存，`resolveText` 通过 `storedPreference` 缓存 1 秒（按 `ctx` 身份）。
-  - `resolveText` 每次调用重新决定 locale，所以面板改 `language` 后下一张通知就变；只有偏好读取被缓存。
-  - 偏好探测的完整顺序：
+- **Responsibility**: `i18n.ts` holds the bilingual constants, language-tag normalization and priority; `language.ts` probes the language preference DSH stored and produces the `{locale, text, source}` the current notification should use.
+- **Public interface**: `Locale`, `Localized<T>`, `pick`, `normalizeLocale`, `resolveLocale(signals)`, `TEXT`, `textFor(locale)`; `readLocalePreference(ctx)`, `resolveText(ctx, options)`, `LocaleReading`, `ResolvedText`.
+- **Key invariants**:
+  - Only `zh`/`en` are produced; `normalizeLocale` treats only the primary tag `zh` as Chinese, so `zh-CN/zh_Hant/ZH` are all Chinese and everything else (including `ja` and absence) is English.
+  - `resolveLocale` order: `override` being `zh`/`en` → the DSH preference (non-empty `preference`) → `LC_ALL`/`LC_MESSAGES`/`LANG` → English.
+  - Preference probe order: the `config.preference` of the row in `clientModules.graph().entries` whose id matches `/(?:^|-)locale$/`; otherwise the `value.preference` of the entry with `ns === 'locale'` in `settings.describe()`; otherwise none. `readLocalePreference` caches nothing, and `resolveText` caches for 1 second through `storedPreference` (by `ctx` identity).
+  - `resolveText` decides the locale afresh on every call, so after `language` changes in the panel the next notification changes with it; only the preference read is cached.
+  - The full preference probe order:
 
-| 顺序 | 探针 | 成功条件 | `source` |
+| Order | Probe | Success condition | `source` |
 | --- | --- | --- | --- |
-| 0 | 插件 `language` 设置 | `zh`/`en` 直接命中 | 不计入 `source` |
-| 1 | `clientModules.graph().entries` | id 以 `locale` 结尾且 `config.preference` 非空 | `client-modules` |
-| 2 | `settings.describe()` | 存在 `ns === 'locale'` 且 `value.preference` 非空 | `settings` |
-| 3 | `process.env` | `LC_ALL` → `LC_MESSAGES` → `LANG` 第一个非空 | `none` |
-| 4 | 兜底 | 英文 | `none` |
-- **失败模式**：graph/settings 缺失、形状不对、`describe()` 抛错都当作“这一步没有答案”，继续下一步；所有探测失败时用环境变量，再不行用英文；`TEXT` 的每条都有中英两份，`textFor` 不会缺键。
-- **被测在哪**：`test/i18n.test.js`（19 项：归一化、优先级、copy 完整性、探测顺序、缓存）；`test/plugin.test.js` 的语言切换与 `auto` 跟随；`test/notify.test.js` 的双语文案。
+| 0 | The plugin's `language` setting | A direct `zh`/`en` hit | Not counted in `source` |
+| 1 | `clientModules.graph().entries` | The id ends with `locale` and `config.preference` is non-empty | `client-modules` |
+| 2 | `settings.describe()` | An entry with `ns === 'locale'` and a non-empty `value.preference` exists | `settings` |
+| 3 | `process.env` | The first non-empty of `LC_ALL` → `LC_MESSAGES` → `LANG` | `none` |
+| 4 | Fallback | English | `none` |
+- **Failure modes**: a missing graph/settings, a wrong shape and a throwing `describe()` all count as "this step has no answer" and the next step follows; when every probe fails it falls back to the environment variables and then to English; every `TEXT` entry has both a Chinese and an English version, so `textFor` never misses a key.
+- **Where it is tested**: `test/i18n.test.js` (19 cases: normalization, priority, copy completeness, probe order, caching); language switching and `auto` following in `test/plugin.test.js`; the bilingual copy in `test/notify.test.js`.
 
-## `cues.ts` 与 `icons.ts`
+## `cues.ts` and `icons.ts`
 
-- **职责**：把配置里的音效/图标值解析成当前平台可用的绝对路径或主题名；把 cue key 映射到文件和图标。
-- **对外接口**：`Cue`、`CueFiles`、`resolveSound(sound, packageDir)`、`resolveCueFiles(options, packageDir, format)`、`cueFor(cues, cue)`；`IconSet`、`resolveIcon(icon, packageDir?, dataHome?)`、`resolveIcons(options, packageDir)`、`iconFor(icons, cue)`。
-- **关键不变式**：
-  - 路径规则：`~/...` 展开到 home；以 `/` 开头原样；其余相对插件包目录；只有 `existsSync` 为真才返回路径，否则音效为 `''`、图标为 `''`。
-  - `cueFormat === 'wav'` 时，把 `.ogg` 替换成同名 `.wav`，存在才用；否则保留原文件。
-  - `resolveCueFiles`：`error` 文件缺失时回退 `attention`；完成音效缺失就是静音。
-  - `resolveIcon` 对不含 `/` 的值当图标主题名：在 `$XDG_DATA_HOME` 或 `~/.local/share` 的 `icons/hicolor/<size>/apps/<name>.png` 中从大到小找；都找不到就原样返回主题名（让通知守护进程去解析）。
-  - 图标集以完成图标兜底；`iconFor` 对未知 cue 返回完成图标；`cueFor` 对未知 cue 返回 `''`。
-- **失败模式**：文件缺失只会让该音效/图标失效，不影响弹窗；`readdirSync` 失败时把主题名原样交出去；配置为空格视为空。
-- **被测在哪**：`test/notify.test.js` 的路径/主题名/播放器/默认资产用例；`test/platform.test.js` 覆盖 `cueFormat` 与 `.wav` 选择。
+- **Responsibility**: resolve the sound/icon values in the configuration into an absolute path or a theme name usable on the current platform; map a cue key to files and icons.
+- **Public interface**: `Cue`, `CueFiles`, `resolveSound(sound, packageDir)`, `resolveCueFiles(options, packageDir, format)`, `cueFor(cues, cue)`; `IconSet`, `resolveIcon(icon, packageDir?, dataHome?)`, `resolveIcons(options, packageDir)`, `iconFor(icons, cue)`.
+- **Key invariants**:
+  - Path rules: `~/...` expands to home; a value starting with `/` is used as is; anything else is relative to the plugin package directory; a path is returned only when `existsSync` is true, otherwise the sound becomes `''` and the icon becomes `''`.
+  - When `cueFormat === 'wav'`, the `.ogg` is replaced by a `.wav` of the same name and used only when it exists; otherwise the original file stays.
+  - `resolveCueFiles`: a missing `error` file falls back to `attention`; a missing completion sound simply means silence.
+  - `resolveIcon` treats a value without `/` as an icon theme name: it searches `icons/hicolor/<size>/apps/<name>.png` under `$XDG_DATA_HOME` or `~/.local/share` from largest to smallest; when none is found it returns the theme name as is (leaving the resolution to the notification daemon).
+  - The icon set falls back to the completion icon; `iconFor` returns the completion icon for an unknown cue; `cueFor` returns `''` for an unknown cue.
+- **Failure modes**: a missing file only disables that sound/icon and does not affect the popup; when `readdirSync` fails the theme name is handed out as is; a whitespace-only configuration counts as empty.
+- **Where it is tested**: the path/theme name/player/default asset cases in `test/notify.test.js`; `test/platform.test.js` covers `cueFormat` and `.wav` selection.
 
 ## `text.ts`
 
-- **职责**：通知文本的唯一清洗管线：从 content 块取文本、合并空白、按字符预算截断、去 Markdown。
-- **对外接口**：`textOf(content: unknown): string`、`oneLine(text: unknown): string`、`truncate(text: string, max: number): string`、`plainText(text: unknown): string`。
-- **关键不变式**：
-  - `textOf` 只拼接 `type === 'text'` 且 `text` 是字符串的块，其它忽略。
-  - `oneLine` 把控制字符替换成空格、把连续空白压成一个空格并 trim；非字符串返回空串。
-  - `truncate` 用 `Array.from` 按码点计数（不切坏代理对），超限时保留前缀并加 `…`；上限至少 1。
-  - `plainText` 把 `< > * _ \` # [ ]` 变成空格、逐行压缩空白、删掉空行，并去掉中英文标点两侧多余空格、中文与中文之间的空格；非字符串返回空串。
-- **失败模式**：全部函数对任意输入都不抛；空输入产出空串；`plainText` 是有损的（正因如此才不会被通知守护进程当成 Markdown 渲染）。
-- **被测在哪**：`test/notify.test.js` 的文本用例；`test/plugin.test.js` 的 Markdown 回复拍平用例。
+- **Responsibility**: the only cleaning pipeline for notification text: take text out of content blocks, collapse whitespace, truncate by character budget and strip Markdown.
+- **Public interface**: `textOf(content: unknown): string`, `oneLine(text: unknown): string`, `truncate(text: string, max: number): string`, `plainText(text: unknown): string`.
+- **Key invariants**:
+  - `textOf` concatenates only blocks with `type === 'text'` whose `text` is a string and ignores the rest.
+  - `oneLine` replaces control characters with spaces, collapses consecutive whitespace into one space and trims; a non-string returns an empty string.
+  - `truncate` counts code points with `Array.from` (never splitting a surrogate pair) and, when over the limit, keeps the prefix and appends `…`; the limit is at least 1.
+  - `plainText` turns `< > * _ \` # [ ]` into spaces, collapses whitespace line by line, drops empty lines, and removes extra spaces on both sides of Chinese and English punctuation as well as spaces between Chinese characters; a non-string returns an empty string.
+- **Failure modes**: every function is total for any input; empty input yields an empty string; `plainText` is lossy (which is exactly why the notification daemon never renders it as Markdown).
+- **Where it is tested**: the text cases in `test/notify.test.js`; the Markdown-reply flattening cases in `test/plugin.test.js`.
 
 ## `types.ts`
 
-- **职责**：只描述插件用到的 DSH Host API 形状，让包不依赖 DSH 包；同时提供 `optionalService(ctx, name)`。
-- **关键不变式**：`PluginContext` 只声明用到的成员（`effect/on/get/logger/tools/agents/systemPrompt/fiber/inject?/settings?`）；`SessionStatusService.follow(signal)` 返回 `AsyncIterable`；`ConfigRef<T>` 就是 `{ get(): T }`；`Disposer` 是 `() => void`；`Connector` 的 `send(text, target)` 与 `DisposableConnector` 的 `dispose()` 组成附加通道契约，和平台后端一样“永不 throw、永不 reject”。
-- **失败模式**：这里是类型而非运行时；`optionalService` 把 `undefined`/`null` 统一成“没有这个服务”，其余形状错误由调用方探测。
-- **被测在哪**：间接由全部 Host 测试覆盖；没有独立测试。
+- **Responsibility**: describe only the shape of the DSH Host APIs the plugin uses, so the package does not depend on a DSH package; it also provides `optionalService(ctx, name)`.
+- **Key invariants**: `PluginContext` declares only the members used (`effect/on/get/logger/tools/agents/systemPrompt/fiber/inject?/settings?`); `SessionStatusService.follow(signal)` returns an `AsyncIterable`; `ConfigRef<T>` is just `{ get(): T }`; `Disposer` is `() => void`; the `Connector`'s `send(text, target)` and the `DisposableConnector`'s `dispose()` form the additional-channel contract, which, like the desktop backend, "never throws and never rejects".
+- **Failure modes**: this is types rather than runtime; `optionalService` normalizes `undefined`/`null` into "this service is absent", and other shape errors are left for the caller to probe.
+- **Where it is tested**: covered indirectly by all Host tests; there is no standalone test.
 
 ## `connectors/feishu.ts`
 
-- **职责**：可选的飞书附加通道。`feishuSend` 打开后，`delivery` 把已决定发送的通知文本交给它，由它找到 `lark-cli`、探测登录账号、发一条 `im +messages-send`。它只拥有“怎么发”，不决定“要不要发”。
-- **对外接口**：
-  - `FEISHU_CONNECTOR = 'feishu'`。
-  - `parseAuthStatus(stdout): FeishuProbe`、`resolveFeishuCli(env?): string | undefined`、`sendArgs(target, text): string[]`、`connectorText(title, body): string`。
-  - `FeishuProbe { ready; userId?; userName?; reason? }`。
-  - `FeishuChannel extends Connector { probe(): Promise<FeishuProbe>; send(text, target): Promise<ConnectorResult>; dispose(): void }`、`createFeishuChannel(deps)`。
-  - `FeishuChannelDeps { record; env?; cli?; run?; resolveCli? }`；`run`/`resolveCli`/`cli` 是可注入的测试缝。
-- **关键不变式**：
-  - 创建时不 spawn；第一次 `send`/`probe` 才找 CLI 和探测账号，答案缓存 30 秒；并发调用共享同一个 in-flight Promise；若缓存原因是 `lark-cli not found` 而之后 CLI 出现了，会跳过 TTL 重新探测。
-  - CLI 发现顺序：`createRequire(import.meta.url).resolve('@larksuite/cli/package.json')` 同包的 `bin/lark-cli`（Windows 加 `.exe`），否则按 `PATH`/`Path` 逐目录找；只返回真实存在的文件。
-  - 账号探测固定是 `lark-cli auth status --verify --json`；`parseAuthStatus` 优先 `identities.user`（`available && verified`），否则退回 `identities.bot`（`verified && openId`），都不可用返回 `ready: false`，任何形状错误都不抛。
-  - 发送参数固定是 `['im', '+messages-send', '--text', text, ...address, '--format', 'json']`；`target` 以 `oc_` 开头时是 `--chat-id`，其它非空值是 `--user-id`；空 target 由 `send` 换成探测到的 `userId`，再空就失败。
-  - `connectorText` 复用通知两槽：`oneLine(title)` 一行、`oneLine(body)` 一行，用 `\n` 连接，最多 2000 个字符（截断时 1999 个字符 + `…`）；空文本在 `send` 里被拒绝。
-  - `send` 的失败全部变成 `ConnectorResult`：CLI 不存在 → `unsupported: true`；未登录/探测失败 → `ok: false` + `detail` 里的 reason；退出非 0 → 取 stderr（前 500 字）/spawn error/退出码作为 `detail`。
-  - `record` 的写入本身包在 `try/catch` 里；`dispose()` 用 `killAll` 杀掉本通道仍持有的子进程。
-- **失败模式**：任何探测或发送异常都变成 `{ ok: false, ... }`，绝不 reject；账号未登录时每 30 秒最多探一次并记为 `connector-probe`；`ConnectorResult.ok` 为真才记 `connector-sent`，`unsupported` 记 `connector-skipped`，其余记 `connector-failed`（由 `delivery` 写）。
-- **被测在哪**：`test/connector.test.js`（24 项）：CLI 发现（包内/PATH/缺失）、`parseAuthStatus` 的 user/bot/畸形输入、`sendArgs` 的 chat/user/格式、`connectorText` 拍平与截断、probe 缓存与并发、send 成功/未登录/CLI 缺失/空文本/失败 detail、`dispose` 杀子进程；`test/plugin.test.js` 的飞书八例覆盖从 `delivery` 到假 `Connector` 的接线。
+- **Responsibility**: the optional Feishu additional channel. Once `feishuSend` is on, `delivery` hands it the notification text already decided to be sent, and it finds `lark-cli`, probes the signed-in account and sends one `im +messages-send`. It owns only "how to send" and does not decide "whether to send".
+- **Public interface**:
+  - `FEISHU_CONNECTOR = 'feishu'`.
+  - `parseAuthStatus(stdout): FeishuProbe`, `resolveFeishuCli(env?): string | undefined`, `sendArgs(target, text): string[]`, `connectorText(title, body): string`.
+  - `FeishuProbe { ready; userId?; userName?; reason? }`.
+  - `FeishuChannel extends Connector { probe(): Promise<FeishuProbe>; send(text, target): Promise<ConnectorResult>; dispose(): void }`, `createFeishuChannel(deps)`.
+  - `FeishuChannelDeps { record; env?; cli?; run?; resolveCli? }`; `run`/`resolveCli`/`cli` are injectable test seams.
+- **Key invariants**:
+  - Nothing spawns at creation; the first `send`/`probe` finds the CLI and probes the account, and the answer is cached for 30 seconds; concurrent calls share the same in-flight Promise; if the cached reason is `lark-cli not found` and the CLI has appeared since, the TTL is skipped and the probe runs again.
+  - CLI discovery order: the `bin/lark-cli` beside the package resolved by `createRequire(import.meta.url).resolve('@larksuite/cli/package.json')` (with `.exe` on Windows), otherwise a directory-by-directory search over `PATH`/`Path`; only files that really exist are returned.
+  - The account probe is fixed to `lark-cli auth status --verify --json`; `parseAuthStatus` prefers `identities.user` (`available && verified`) and otherwise falls back to `identities.bot` (`verified && openId`), returning `ready: false` when neither is usable; no shape error ever throws.
+  - The send arguments are fixed to `['im', '+messages-send', '--text', text, ...address, '--format', 'json']`; a `target` starting with `oc_` is `--chat-id` and any other non-empty value is `--user-id`; an empty target is replaced by `send` with the probed `userId`, and if that is still empty the send fails.
+  - `connectorText` reuses the notification's two slots: one line from `oneLine(title)` and one from `oneLine(body)`, joined with `\n`, at most 2000 characters (when truncated, 1999 characters plus `…`); empty text is rejected inside `send`.
+  - Every `send` failure becomes a `ConnectorResult`: no CLI → `unsupported: true`; not signed in / probe failed → `ok: false` plus the reason in `detail`; a non-zero exit → the stderr (first 500 characters)/spawn error/exit code as `detail`.
+  - Writes through `record` are themselves wrapped in `try/catch`; `dispose()` uses `killAll` to kill the child processes this channel still holds.
+- **Failure modes**: any probe or send exception becomes `{ ok: false, ... }` and never rejects; while the account is not signed in it probes at most once every 30 seconds and records `connector-probe`; `connector-sent` is recorded only when `ConnectorResult.ok` is true, `connector-skipped` for `unsupported` and `connector-failed` for the rest (written by `delivery`).
+- **Where it is tested**: `test/connector.test.js` (24 cases): CLI discovery (in-package/PATH/missing), `parseAuthStatus` with user/bot/malformed input, `sendArgs` with chat/user/format, `connectorText` flattening and truncation, probe caching and concurrency, send success/not signed in/CLI missing/empty text/failure detail, and `dispose` killing child processes; the eight Feishu cases in `test/plugin.test.js` cover the wiring from `delivery` to a fake `Connector`.
 
 ## `index.ts`
 
-- **职责**：只做接线，不做决策。顺序是：解析 options → 建 option source → 选平台 backend → 定位包目录 → 解析图标/音效 → 建 recorder → 记录本次语言 → 建 presence → 建连接器 → 建 delivery → 建 turn tracker → 注册工具/成员摘除/指导语 → 订阅事件 → 关闭自动设置表单 → 注册统一 teardown。
-- **对外接口**：`name = 'dsh-attentive'`、`inject = ['tools', 'agents', 'systemPrompt']`、`apply(ctx, config)`、`activate(ctx, config, deps?: ActivationDeps)`；以及为测试/npm 消费者再导出的纯函数与类型（含 `createFeishuChannel`、`parseAuthStatus`、`sendArgs`、`connectorText` 等）。
-- **关键不变式**：
-  - `packageDirectory()` 是 `import.meta.url` 所在目录的上一级：从 `src/index.ts` 或 `dist/index.js` 运行都指向包根，所以 `icons/ok.png`、`sounds/bounce.ogg` 的解析与运行方式无关。
-  - 四个观察服务（`settings`、`sessionStatus`、`sessionTitle`、`clientModules`）都通过 `ctx.get`/`ctx.inject` 可选获取；缺失只降级，不阻断激活。
-  - `configureSettingsPage` 用 `ctx.inject(['settings'], child => child.effect(() => child.settings?.configure?.({ auto: false }, fiber)))`，owner 是插件自己的 fiber；没有 settings 服务时 child 永远 pending，插件继续工作。
-  - `session/event` 与 `session/disposed` 分别转给 `turns.handleEvent` / `turns.forget`；`approval/request`、`user-questions/request` 只观察后 `return next()`，不 claim。
-  - `activate` 是 `apply` 的实现；`ActivationDeps.connector` 只给测试替换通道用，Host 不传，激活自己 `createFeishuChannel({ record })` 并拥有它。
-  - 生命周期 teardown 的顺序是 `delivery.dispose()` → `connector.dispose()` → `turns.clear()` → `presence.stop()`：先杀桌面子进程，再杀连接器子进程，再丢队列/状态，最后停心跳流。
-- **失败模式**：可选服务异常由各自模块吞掉；`apply` 本身不 try/catch，构造阶段（backend/recorder/presence/connector）若抛错会让本次激活失败，但这些都是纯构造，不 spawn。
-- **被测在哪**：`test/plugin.test.js` 的 harness 直接调用 `activate`，用假 ctx 记录 listeners/disposers，并断言设置表单策略、生命周期、所有端到端行为；`test/client.test.js` 覆盖另一半。
+- **Responsibility**: wiring only, no decisions. The order is: resolve options → build the option source → pick the desktop backend → locate the package directory → resolve icons/sounds → build the recorder → record this activation's language → build presence → build the connector → build delivery → build the turn tracker → register the tool/member removal/guidance → subscribe to events → turn off the automatic settings form → register the unified teardown.
+- **Public interface**: `name = 'dsh-attentive'`, `inject = ['tools', 'agents', 'systemPrompt']`, `apply(ctx, config)`, `activate(ctx, config, deps?: ActivationDeps)`; plus the pure functions and types re-exported for tests and npm consumers (including `createFeishuChannel`, `parseAuthStatus`, `sendArgs` and `connectorText`).
+- **Key invariants**:
+  - `packageDirectory()` is the parent of the directory `import.meta.url` points at: running from `src/index.ts` or `dist/index.js` both point at the package root, so resolving `icons/ok.png` and `sounds/bounce.ogg` does not depend on how it runs.
+  - All four observation services (`settings`, `sessionStatus`, `sessionTitle`, `clientModules`) are obtained optionally through `ctx.get`/`ctx.inject`; a missing one only degrades and does not block activation.
+  - `configureSettingsPage` uses `ctx.inject(['settings'], child => child.effect(() => child.settings?.configure?.({ auto: false }, fiber)))`, and the owner is the plugin's own fiber; without a settings service the child stays pending forever and the plugin keeps working.
+  - `session/event` and `session/disposed` are forwarded to `turns.handleEvent` / `turns.forget` respectively; `approval/request` and `user-questions/request` are only observed before `return next()`, without claiming.
+  - `activate` is the implementation of `apply`; `ActivationDeps.connector` exists only so tests can replace the channel, the Host does not pass it, and activation creates `createFeishuChannel({ record })` itself and owns it.
+  - The lifecycle teardown order is `delivery.dispose()` → `connector.dispose()` → `turns.clear()` → `presence.stop()`: kill the desktop child processes first, then the connector child processes, then drop the queues/state, and finally stop the heartbeat stream.
+- **Failure modes**: exceptions from optional services are swallowed by their own modules; `apply` itself has no try/catch, so a throw during construction (backend/recorder/presence/connector) fails this activation, but all of these are pure construction and spawn nothing.
+- **Where it is tested**: the `test/plugin.test.js` harness calls `activate` directly, records listeners/disposers through a fake ctx and asserts the settings-form policy, the lifecycle and every end-to-end behavior; `test/client.test.js` covers the other half.
 
-## 日志事件与字段
+## Log events and fields
 
-`debugLog` 非空时，`createRecorder` 往文件追加一行 JSON：`{"at": ISO 时间, "event": ..., ...fields}`。事件名与主要字段如下，测试和 README 的排障流程依赖它们：
+When `debugLog` is non-empty, `createRecorder` appends one JSON line to the file: `{"at": ISO time, "event": ..., ...fields}`. The event names and main fields are as follows; the tests and the README troubleshooting flow depend on them:
 
-| `event` | 主要字段 | 含义 |
+| `event` | Main fields | Meaning |
 | --- | --- | --- |
-| `locale` | `locale`, `source` | 本次激活说的语言与偏好探针 |
-| `sent` | `title`, `body`, `icon`, `code`, `signal`, `stderr` | 通知命令已执行（或至少返回了退出码） |
-| `failed` | `title`, `error` | 通知从未跑起来 |
-| `spawn-failed` | `error` | 同步 spawn 抛错 |
-| `sound-played` | `file`, `code`, `signal` | 音效命令成功 |
-| `sound-failed` | `file`, `error` | 音效命令失败或拒绝 |
-| `sound-spawn-failed` | `file`, `error` | 播放器 spawn 同步抛错 |
-| `sound-skipped` | `reason`（`busy`/`dnd`）, `cue` | 上一首还在放，或勿扰生效 |
-| `dnd-probe-failed` | `command`, 可选 `code` 或 `error` | 勿扰探测无法回答（失败开放） |
-| `presence-watching` | `session` | 用户正在看，通知被 presence 拦下 |
-| `connector-probe` | `connector`, `ready`, 可选 `reason` | 飞书账号探测的一次真实结果 |
-| `connector-sent` | `connector`, `code`, `detail` | 飞书通道接受了一条消息 |
-| `connector-skipped` | `connector`, `reason` | 通道未接线/用不了，未发送 |
-| `connector-failed` | `connector`, `error` | 探测或发送失败 |
-| `queued-send` | `session`, `outcome` | 投递的是 lead 排队的决定 |
-| `fallback-skipped` | `reason`, `session`, `outcome` | 自动兜底被跳过；`reason` 为 `queued-skip`/`announced`/`children-running` |
-| `tool-hidden` | `session` | 成员的 `notify` 已摘除 |
-| `tool-hide-failed` | `session`, `error` | 摘除失败 |
-| `presence-failed` | `error` | 心跳流断开或订阅失败 |
+| `locale` | `locale`, `source` | The language this activation speaks, and the preference probe |
+| `sent` | `title`, `body`, `icon`, `code`, `signal`, `stderr` | The notification command ran (or at least returned an exit code) |
+| `failed` | `title`, `error` | The notification never started |
+| `spawn-failed` | `error` | The synchronous spawn threw |
+| `sound-played` | `file`, `code`, `signal` | The sound command succeeded |
+| `sound-failed` | `file`, `error` | The sound command failed or rejected |
+| `sound-spawn-failed` | `file`, `error` | Spawning the player threw synchronously |
+| `sound-skipped` | `reason` (`busy`/`dnd`), `cue` | The previous cue is still playing, or DND is in effect |
+| `dnd-probe-failed` | `command`, optional `code` or `error` | The DND probe cannot answer (fail open) |
+| `presence-watching` | `session` | The user is watching, so presence suppressed the notification |
+| `connector-probe` | `connector`, `ready`, optional `reason` | One real result of the Feishu account probe |
+| `connector-sent` | `connector`, `code`, `detail` | The Feishu channel accepted a message |
+| `connector-skipped` | `connector`, `reason` | The channel is not wired or unusable, so nothing was sent |
+| `connector-failed` | `connector`, `error` | The probe or the send failed |
+| `queued-send` | `session`, `outcome` | What was delivered is a decision the lead queued |
+| `fallback-skipped` | `reason`, `session`, `outcome` | The automatic fallback was skipped; `reason` is `queued-skip`/`announced`/`children-running` |
+| `tool-hidden` | `session` | A member's `notify` was removed |
+| `tool-hide-failed` | `session`, `error` | The removal failed |
+| `presence-failed` | `error` | The heartbeat stream dropped or the subscription failed |
 
-日志写入本身不阻塞：`appendFile(...).catch(() => {})`，文件不可写时静默丢弃，不会影响通知。
+Log writes themselves do not block: `appendFile(...).catch(() => {})`; when the file is not writable they are dropped silently and never affect notifications.
 
-## 半边指针
+## Pointers to the other halves
 
-`src/client.ts` 是浏览器半边的全部实现（presence store + 四组详情页面板 + settings 写入 + 连接器账号门控），其单文件约束、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` is the entire implementation of the browser half (presence store + four groups of detail-page panels + settings writes + the connector account gate), and its single-file constraint, store contract and write protocol are in `docs/client.md`. `src/platform/*` is the cross-platform backend, whose contract, shared `run()` logic and the steps for adding a platform are in `docs/platform.md`. `src/connectors/feishu.ts` serves only the Host's additional channel; the browser side takes part only through the panel switch and the account flow.
 
-下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。
+Next: `docs/platform.md` covers the commands, arguments and extension points of the three desktop backends.

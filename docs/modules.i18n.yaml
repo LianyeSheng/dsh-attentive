@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/module-technical-design:
+  en: 04160da10bdee081
+  zh: 1a10e363f342c1f2
+/module-technical-design/cross-module-contracts:
+  en: 46280341a7f84028
+  zh: f7ba903a58e48b99
+/module-technical-design/config-ts:
+  en: 9d24a98290974408
+  zh: b2c2040029f9bc0e
+/module-technical-design/turn-ts:
+  en: 85d3f425ae8a3ffe
+  zh: 46632055fa1ba175
+/module-technical-design/delivery-ts:
+  en: 6da7ae91d4f7b62e
+  zh: e362a478d6e19e54
+/module-technical-design/presence-ts:
+  en: f9f6dad58a4c3106
+  zh: 390943e6611ef799
+/module-technical-design/tool-ts:
+  en: fd409025073844a5
+  zh: f8f637e55989d801
+/module-technical-design/notify-ts:
+  en: ce4cea2393b67a52
+  zh: 0717e68caed8006c
+/module-technical-design/i18n-ts-and-language-ts:
+  en: 31e828dd8104c5f1
+  zh: 30c2978682d9d3d0
+/module-technical-design/cues-ts-and-icons-ts:
+  en: b5841dcca5bf17fb
+  zh: 442ddea6d72ef27b
+/module-technical-design/text-ts:
+  en: 849b77de341ee5de
+  zh: 0450e27a8d1640bb
+/module-technical-design/types-ts:
+  en: 7adc868e47165915
+  zh: aff0287cb83afb5a
+/module-technical-design/connectors-feishu-ts:
+  en: 18ee0c8e2280b6f4
+  zh: 45fd443b72f6087b
+/module-technical-design/index-ts:
+  en: c3f437bf9d23d9d8
+  zh: a7c91f9771663589
+/module-technical-design/log-events-and-fields:
+  en: be9a756ddabb1eb0
+  zh: ce263b6990b5c7f1
+/module-technical-design/pointers-to-the-other-halves:
+  en: 8b5de4d0fe42fff0
+  zh: 8a16fb1fc98a80f9
