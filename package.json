@@ -1,0 +1,81 @@
+{
+  "name": "dsh-attentive",
+  "version": "0.4.0",
+  "description": "Presence-aware desktop notifications for DeepSeek Harness: it speaks only when you are not looking. One popup per turn, approval and question aware, Linux / macOS / Windows.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": "./dist/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "dist",
+    "index.js",
+    "docs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "icons/*.png",
+    "sounds/*.ogg",
+    "sounds/*.wav",
+    "README.md",
+    "tools/make-sound.py",
+    "tools/make-icons.py"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "test": "pnpm run build && node --test test/",
+    "prepare": "pnpm run build",
+    "prepack": "pnpm run build",
+    "prepublishOnly": "pnpm run build",
+    "sounds": "python3 tools/make-sound.py",
+    "icons": "python3 tools/make-icons.py"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "deepseek",
+    "plugin",
+    "notification",
+    "notify-send",
+    "desktop",
+    "presence",
+    "desktop-notifications",
+    "macos",
+    "windows"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  },
+  "license": "MIT"
+}

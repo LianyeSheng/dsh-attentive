@@ -1,0 +1,13 @@
+# Insert the desktop notification row. The plugin needs no injected service: it
+# reads the session log feed (`session/event`) and the approval/question
+# waterfalls at the root context.
+# Everything that differs per desktop lives under `src/platform/`: the backend
+# raises the popup, reads do-not-disturb and plays the cue (Linux `notify-send`,
+# macOS `osascript`, Windows PowerShell), and is chosen once per activation from
+# `process.platform`.
+# Options live in this row's `config`; every key is optional (see README).
+- insert:
+    - id: dsh-attentive
+      name: dsh-attentive
+      config:
+        enabled: true

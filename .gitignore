@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build output (README: dist/ is not in git; `pnpm run build` produces it)
+dist/
+
+# Local scratch space used by the packaging checks
+.tmp/
+
+# Python bytecode from the agent kit's validators
+__pycache__/
+*.pyc
+
+# Untracked App credentials for the GitHub wrapper
+.env
+
+# OS noise
+.DS_Store
