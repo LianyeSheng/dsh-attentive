@@ -245,7 +245,7 @@
   - `packageDirectory()` 是 `import.meta.url` 所在目录的上一级：从 `src/index.ts` 或 `dist/index.js` 运行都指向包根，所以 `icons/ok.png`、`sounds/bounce.ogg` 的解析与运行方式无关。
   - 四个观察服务（`settings`、`sessionStatus`、`sessionTitle`、`clientModules`）都通过 `ctx.get`/`ctx.inject` 可选获取；缺失只降级，不阻断激活。
   - `configureSettingsPage` 用 `ctx.inject(['settings'], child => child.effect(() => child.settings?.configure?.({ auto: false }, fiber)))`，owner 是插件自己的 fiber；没有 settings 服务时 child 永远 pending，插件继续工作。
-  - `session/event` 与 `session/disposed` 分别转给 `turns.handleEvent` / `turns.forget`；`approval/request`、`user-questions/request` 只观察后 `return next()`，不 claim。
+  - `session/event` 与 `session/disposed` 分别转给 `turns.handleEvent` / `turns.forget`；`approval/request`、`user-questions/request` 只观察后 `return next()`，不 claim。两者都用 `{ prepend: true }` 注册：Cordis 的 waterfall 在第一个不调用 `next()` 的监听器处终止，而 Web 端转发 Remote 的回答器从更早注册的位置 claim 请求，按默认顺序观察器根本不会执行。prepend 只改变观察器执行的时机，不改变谁做决定。
   - `activate` 是 `apply` 的实现；`ActivationDeps.connector` 只给测试替换通道用，Host 不传，激活自己 `createFeishuChannel({ record })` 并拥有它。
   - 生命周期 teardown 的顺序是 `delivery.dispose()` → `connector.dispose()` → `turns.clear()` → `presence.stop()`：先杀桌面子进程，再杀连接器子进程，再丢队列/状态，最后停心跳流。
 - **失败模式**：可选服务异常由各自模块吞掉；`apply` 本身不 try/catch，构造阶段（backend/recorder/presence/connector）若抛错会让本次激活失败，但这些都是纯构造，不 spawn。

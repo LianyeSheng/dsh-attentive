@@ -15,8 +15,15 @@ import { activate } from '../dist/index.js'
  * The fixture pins `language: 'zh'` so the plugin's own sentences do not depend
  * on the machine's `LANG`; a test that is about the language passes its own
  * value (and, for the automatic path, the DSH services below).
+ *
+ * `claiming` registers a waterfall answerer that claims the request, before the
+ * plugin is activated: DSH's Web app does exactly that through its Remote
+ * bridges, and a passive observer must still see the request.
  */
-function harness(config, { agents = [], sessionStatus, sessionTitle, settings, clientModules, connector, backend } = {}) {
+function harness(
+  config,
+  { agents = [], sessionStatus, sessionTitle, settings, clientModules, connector, backend, claiming } = {},
+) {
   const log = join(mkdtempSync(join(tmpdir(), 'dsh-attentive-apply-')), 'debug.log')
   const listeners = new Map()
   const disposers = []
@@ -47,8 +54,13 @@ function harness(config, { agents = [], sessionStatus, sessionTitle, settings, c
       const dispose = register()
       if (typeof dispose === 'function') disposers.push(dispose)
     },
-    on(event, callback) {
-      listeners.set(event, callback)
+    on(event, callback, options = {}) {
+      // Effective order, as Cordis keeps it: `prepend` puts the listener ahead
+      // of the ones already registered.
+      const list = listeners.get(event) ?? []
+      if (options?.prepend === true) list.unshift(callback)
+      else list.push(callback)
+      listeners.set(event, list)
     },
     get(name) {
       return services[name]
@@ -95,6 +107,12 @@ function harness(config, { agents = [], sessionStatus, sessionTitle, settings, c
     },
   }
   live.push(...agents)
+  // A claiming answerer registered before the plugin, the way DSH's forwarded
+  // Remote waterfall is. It never calls `next()`, so a listener behind it never
+  // runs; the plugin must be ahead of it.
+  for (const [event, outcome] of Object.entries(claiming ?? {})) {
+    ctx.on(event, () => Promise.resolve(outcome))
+  }
   const deps = {}
   if (connector !== undefined) deps.connector = connector
   if (backend !== undefined) deps.backend = backend
@@ -112,7 +130,28 @@ function harness(config, { agents = [], sessionStatus, sessionTitle, settings, c
     contexts,
     fiber,
     settingsCalls,
-    emit: (event, ...args) => listeners.get(event)?.(...args),
+    emit: (event, ...args) => {
+      for (const callback of listeners.get(event) ?? []) callback(...args)
+    },
+    /**
+     * Run one Cordis-style waterfall: listeners in effective order, each given
+     * `next()`; a listener that never calls it ends the chain.
+     */
+    waterfall(event, request, inner) {
+      const callbacks = [...(listeners.get(event) ?? [])]
+      const dispatch = () => {
+        const callback = callbacks.shift()
+        if (callback === undefined) return inner()
+        let called = false
+        const next = () => {
+          if (called) throw new Error('next() called multiple times')
+          called = true
+          return dispatch()
+        }
+        return callback(request, next)
+      }
+      return dispatch()
+    },
     dispose: () => disposers.forEach((dispose) => dispose()),
     read: () => readRecords(log),
   }
@@ -332,6 +371,38 @@ test('an approval request uses the attention cue', async () => {
   assert.match(sent.icon, /icons\/attention\.png$/)
   const played = records.find((record) => record.event === 'sound-played')
   assert.match(played.file, /sounds\/spring\.ogg$/)
+})
+
+test('an approval reaches the observer past a claiming bridge registered first', async () => {
+  const app = harness({}, { claiming: { 'approval/request': 'allowed-once' } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  const agent = { id: 's1', session }
+  const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
+  const outcome = await app.waterfall('approval/request', request, () => Promise.resolve('unavailable'))
+  assert.equal(outcome, 'allowed-once', 'the claiming answerer still owns the decision')
+  const records = await waitForEvents(app.log, ['sent', 'sound-played'])
+  app.dispose()
+
+  const sent = records.find((record) => record.event === 'sent')
+  assert.equal(sent.title, '清理旧日志')
+  assert.equal(sent.body, '工具：bash；要执行删除')
+  assert.match(sent.icon, /icons\/attention\.png$/)
+})
+
+test('a structured question reaches the observer past a claiming bridge registered first', async () => {
+  const app = harness({}, { claiming: { 'user-questions/request': { answers: [] } } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '装哪个桌面' }] } })
+  const agent = { id: 's1', session }
+  const request = { agent, questions: [{ id: 'q', question: '用 caelestia 还是默认配置？' }] }
+  const outcome = await app.waterfall('user-questions/request', request, () => Promise.resolve({ answers: [] }))
+  assert.deepEqual(outcome, { answers: [] }, 'the claiming answerer still owns the decision')
+  const records = await waitForEvents(app.log, ['sent', 'sound-played'])
+  app.dispose()
+
+  const sent = records.find((record) => record.event === 'sent')
+  assert.equal(sent.title, '装哪个桌面')
+  assert.equal(sent.body, '用 caelestia 还是默认配置？')
+  assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
 test('a failed turn is red and uses the falling cue', async () => {

@@ -109,6 +109,8 @@ sequenceDiagram
 
 审批（`approval/request`）和结构化提问（`user-questions/request`）是回合中途发生的，监听器是**被动观察者**：调用 `observeApproval` / `observeQuestion` 后无条件 `return next()`，从不 claim 请求，所以回答者、审批策略和原生 waterfall 都不受影响。
 
+被动不等于靠后。两个监听器都以 `{ prepend: true }` 注册，因为 Cordis 的 waterfall 在第一个不调用 `next()` 的监听器处终止，而 Web 端转发 Remote 的回答器（它 claim 交互请求）比本插件先注册。按默认顺序，观察器根本不会执行：回答器做决定，弹窗就丢了。prepend 只改变观察器执行的时机；它仍然 `return next()`，谁做决定不变。
+
 它们与普通回合的差别只有四点：
 
 1. **时机**：立刻弹，不等 `turn/end`。因为这才是用户必须动手的时刻。

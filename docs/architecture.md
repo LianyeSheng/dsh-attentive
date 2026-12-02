@@ -109,6 +109,8 @@ Only after step 12 does control enter `delivery.notify`: the presence gate lives
 
 Approvals (`approval/request`) and structured questions (`user-questions/request`) happen in the middle of a turn, and the listener is a **passive observer**: after calling `observeApproval` / `observeQuestion` it unconditionally `return next()` and never claims the request, so the responder, the approval policy, and the native waterfall are all unaffected.
 
+Passive does not mean late. Both listeners are registered with `{ prepend: true }`, because Cordis ends a waterfall at the first listener that does not call `next()`, and the Web app's forwarded Remote answerer — which claims the interactive request — is registered before this plugin. At the default position the observer would never run: the answerer decides and the popup would be lost. Prepending changes only when the observer runs; it still `return next()`, so who decides is unchanged.
+
 They differ from an ordinary turn in only four points:
 
 1. **Timing**: pop immediately, without waiting for `turn/end`, because this is exactly the moment when the user has to act.

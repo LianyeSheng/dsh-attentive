@@ -175,15 +175,20 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
     turns.forget(session)
   })
   // Passive observers: never claim the request, only look at it, so answerers and
-  // the approval policy keep working exactly as before.
+  // the approval policy keep working exactly as before. They are prepended
+  // because Cordis ends a waterfall at the first listener that does not call
+  // `next()`, and the Web app's forwarded Remote answerer is registered before
+  // this plugin and claims the normal interactive request. Without `prepend`
+  // the popup would exist for no one: the answerer decides, and the observer
+  // behind it never runs.
   ctx.on('approval/request', (request: ApprovalRequest, next: () => Promise<unknown>) => {
     turns.observeApproval(request)
     return next()
-  })
+  }, { prepend: true })
   ctx.on('user-questions/request', (request: UserQuestionRequest, next: () => Promise<unknown>) => {
     turns.observeQuestion(request)
     return next()
-  })
+  }, { prepend: true })
 
   // The page is ours: no automatically generated form next to it.
   configureSettingsPage(ctx)
