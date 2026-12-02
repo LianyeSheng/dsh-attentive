@@ -393,7 +393,7 @@ test('a structured question reaches the observer past a claiming bridge register
   const app = harness({}, { claiming: { 'user-questions/request': { answers: [] } } })
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '装哪个桌面' }] } })
   const agent = { id: 's1', session }
-  const request = { agent, questions: [{ id: 'q', question: '用 caelestia 还是默认配置？' }] }
+  const request = { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] }
   const outcome = await app.waterfall('user-questions/request', request, () => Promise.resolve({ answers: [] }))
   assert.deepEqual(outcome, { answers: [] }, 'the claiming answerer still owns the decision')
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
@@ -401,7 +401,7 @@ test('a structured question reaches the observer past a claiming bridge register
 
   const sent = records.find((record) => record.event === 'sent')
   assert.equal(sent.title, '装哪个桌面')
-  assert.equal(sent.body, '用 caelestia 还是默认配置？')
+  assert.equal(sent.body, '用方案 A 还是方案 B？')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
@@ -606,7 +606,7 @@ test('a structured question carries the question text and the attention cue', as
   const agent = { id: 's1', session }
   app.emit(
     'user-questions/request',
-    { agent, questions: [{ id: 'q', question: '用 caelestia 还是默认配置？' }] },
+    { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] },
     () => Promise.resolve({ answers: [] }),
   )
   const records = await waitForEvent(app.log, 'sent')
@@ -614,7 +614,7 @@ test('a structured question carries the question text and the attention cue', as
 
   const sent = records.find((record) => record.event === 'sent')
   assert.equal(sent.title, '装哪个桌面')
-  assert.equal(sent.body, '用 caelestia 还是默认配置？')
+  assert.equal(sent.body, '用方案 A 还是方案 B？')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
@@ -943,7 +943,7 @@ test('a watched structured question is silent', async () => {
   await feed.settled()
   app.emit(
     'user-questions/request',
-    { agent, questions: [{ id: 'q', question: '用 caelestia 还是默认配置？' }] },
+    { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] },
     () => Promise.resolve({ answers: [] }),
   )
   const records = await waitForEvent(app.log, 'presence-watching')
