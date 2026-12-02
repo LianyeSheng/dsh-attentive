@@ -1,8 +1,17 @@
 {
   "name": "dsh-attentive",
   "version": "0.4.0",
-  "description": "Presence-aware desktop notifications for DeepSeek Harness: it speaks only when you are not looking. One popup per turn, approval and question aware, Linux / macOS / Windows.",
+  "description": "Presence-aware desktop notifications for DeepSeek Harness: one popup per turn, silence while you watch, and failures or blocked turns always speak. Linux / macOS / Windows.",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LianyeSheng/dsh-attentive.git"
+  },
+  "homepage": "https://github.com/LianyeSheng/dsh-attentive#readme",
+  "bugs": {
+    "url": "https://github.com/LianyeSheng/dsh-attentive/issues"
+  },
+  "author": "LianyeSheng",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -55,16 +64,33 @@
   },
   "keywords": [
     "dsh",
+    "dsh-plugin",
     "deepseek-harness",
+    "deepseek-harness-plugin",
     "deepseek",
+    "cordis",
     "plugin",
     "notification",
+    "notifications",
     "notify-send",
-    "desktop",
     "presence",
+    "presence-aware",
     "desktop-notifications",
+    "feishu",
+    "lark",
+    "lark-cli",
+    "agent",
+    "ai-agent",
+    "agent-teams",
+    "approval",
+    "reminder",
+    "linux",
+    "wayland",
+    "hyprland",
     "macos",
-    "windows"
+    "windows",
+    "toast",
+    "productivity"
   ],
   "engines": {
     "node": ">=22",

@@ -6,11 +6,11 @@
 # After editing either side, re-record the pair:
 #   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
 /dsh-attentive:
-  en: 9723b231c5b979ac
-  zh: 9723b231c5b979ac
+  en: 520f77fa1f7c734e
+  zh: 5c51ffc72366eba3
 /dsh-attentive/1-introduction:
-  en: aa52fb5bef47bdd2
-  zh: 5066cea2cd9ba07a
+  en: dde6de7be33f0994
+  zh: 382b783a01644890
 /dsh-attentive/2-core-features:
   en: df2f062396726f80
   zh: 088cf8e3087ade0c
@@ -18,8 +18,8 @@
   en: 41136a1c819ba277
   zh: 20243b3bce0a7db5
 /dsh-attentive/2-core-features/timely-reminders:
-  en: 4b497310562a280b
-  zh: 899442e68dd0a9b7
+  en: 5b15e4a2f32b3fbe
+  zh: b02509898bcdecc3
 /dsh-attentive/2-core-features/im-notifications-optional:
   en: 557fcd5edd7b6f06
   zh: b3fca47ae6ee55d2
@@ -41,6 +41,9 @@
 /dsh-attentive/3-install/verify-the-install:
   en: ff2d230d240fcc70
   zh: 2b98c51e7006a8e0
-/dsh-attentive/4-license:
-  en: 2ca34891d2344172
-  zh: 495dfd6659bcddc8
+/dsh-attentive/4-contributing:
+  en: 4047451659547dba
+  zh: e9895f5e6c1c9843
+/dsh-attentive/5-license:
+  en: f4073ed07ce96686
+  zh: eebcda6f51af8c1c

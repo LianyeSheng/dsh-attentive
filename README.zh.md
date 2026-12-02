@@ -3,10 +3,28 @@
 [English](/README.md) | 中文
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4D6BFE?style=flat-square)](#平台依赖)
+[![license](https://img.shields.io/badge/license-MIT-4D6BFE?style=flat-square)](/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/LianyeSheng/dsh-attentive?style=flat-square&color=4D6BFE)](https://github.com/LianyeSheng/dsh-attentive/stargazers)
+
+> **为 DeepSeek Harness（DSH）提供“知道你还在不在看”的桌面消息提醒：回合结束时弹一次，你正在看时保持安静，离开电脑时可选再发一份到飞书。失败、被阻断或被截断的回合仍会提醒。**
 
 ## 1. 介绍
 
-dsh-attentive 是一款具有感知能力的 DeepSeek Harness（下称 DSH） 消息提醒插件。
+**dsh-attentive 是一款能判断你是否还在看页面的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（下称 DSH）消息提醒插件。** 它把一次漫长的 Agent 运行收束成回合结束时的一张小弹窗，而在会话可见、聚焦且活跃时保持安静——除非回合失败、被阻断或被截断。
+
+它解决的是“Agent 要跑几分钟，你切去干别的”这个场景：不用反复回来查看对话，不会收到重复提醒，也不会被一组子 Agent 的完成事件轮番轰炸。离开电脑时，可选的飞书通道会通过已授权的 `lark-cli` 再发一份，让完成或卡住等待你的回合依然能送达。
+
+**亮点**
+
+- **感知在场** —— 你正在看这个会话时，桌面弹窗、提示音和飞书副本都会保持安静；失败、被阻断或被截断的回合是例外，仍会提醒。
+- **每回合只提醒一次** —— `notify` 工具决定文案；模型忘记调用时由回合结束兜底，同一回合不会重复打扰。
+- **感知审批与提问** —— 回合因等待你的决定而卡住时，用“需要注意”的提示音和图标提醒，而不是静默结束。
+- **可选飞书 / Lark 通道** —— 通过 DSH 连接器插件和已登录的 `lark-cli` 工作，与桌面弹窗遵循同一道门禁。
+- **Linux、macOS、Windows** —— Linux（X11 或 Wayland）用 `notify-send` 与通知守护进程，macOS 用 `osascript`，Windows 用原生 Toast。
+- **团队安全** —— 只有 Agent 树的 lead 能发提醒，被委派的子 Agent 不会自己弹通知。
+
+如果你以 headless、SSH 或远程机器的方式运行 DSH，飞书通道往往就是唯一能触达你的提醒。
 
 ## 2. 核心功能
 
@@ -18,7 +36,7 @@ dsh-attentive 是一款具有感知能力的 DeepSeek Harness（下称 DSH） �
 
 ### 适时提醒
 
-该消息提醒插件通过内置的策略，自动判断用户是否在主动观看正在工作的会话。如果判断为正在观看，则不会触发任何类型的消息提醒。
+该消息提醒插件通过内置的策略，自动判断用户是否在主动观看正在工作的会话。如果判断为正在观看，正常回合不会触发提醒；失败、被阻断或被截断的回合仍会提醒。
 
 ### IM 通知（可选）
 
@@ -82,6 +100,10 @@ notify-send -a DSH -i dialog-information "DSH test" "Notification path works"
 
 不弹窗说明是通知守护进程或会话 D-Bus 的问题，不是插件的问题。`dialog-information` 是 freedesktop 标准图标名；如果主题里没有，去掉 `-i` 也能测链路。装好后刷新一次 Web 页面，在 Plugins 页应能看到「智能提醒」这一行，详情页里应有设置面板。
 
-## 4. 开源许可
+## 4. 参与贡献
+
+欢迎提交 Issue 和 Pull Request：缺陷报告、平台兼容性说明、DSH 版本适配都很有价值。如果 dsh-attentive 帮你少切了一次窗口，点一个 Star 能让更多 DSH 用户找到它。
+
+## 5. 开源许可
 
 MIT 许可。

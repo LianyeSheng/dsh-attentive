@@ -3,10 +3,28 @@
 English | [中文](/README.zh.md)
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4D6BFE?style=flat-square)](#platform-requirements)
+[![license](https://img.shields.io/badge/license-MIT-4D6BFE?style=flat-square)](/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/LianyeSheng/dsh-attentive?style=flat-square&color=4D6BFE)](https://github.com/LianyeSheng/dsh-attentive/stargazers)
+
+> **Presence-aware desktop notifications for DeepSeek Harness (DSH): one popup when a turn ends, silence while you are watching, and an optional Feishu (Lark) copy when you are away. A failed, blocked or truncated turn always speaks.**
 
 ## 1. Introduction
 
-dsh-attentive is a presence-aware notification plugin for DeepSeek Harness.
+**dsh-attentive is a notification plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) that knows whether you are still looking at the page.** It turns the end of a long agent run into one small popup — and stays quiet while the session is visible, focused and active, except when the turn failed, was blocked, or was truncated.
+
+It is built for the moment an agent runs for minutes and you switch to another window: no polling the conversation, no duplicate notices, no notification storm from a team of workers. When you leave the desk, the optional Feishu (Lark) channel forwards the same reminder through your authorized `lark-cli`, so a finished or blocked run still reaches you.
+
+**Highlights**
+
+- **Presence-aware** — the desktop popup, the cue and the Feishu copy are all suppressed while you are watching the session; a failed, blocked or truncated turn is the exception and always speaks.
+- **One notice per turn** — the `notify` tool picks the text; a turn-end fallback covers a model that forgets, without speaking twice.
+- **Approval and question aware** — a turn blocked on your decision gets the attention cue instead of a silent completion.
+- **Optional Feishu / Lark channel** — works through the DSH Connectors plugin and the signed-in `lark-cli`; it follows the same gate as the popup.
+- **Linux, macOS and Windows** — `notify-send` and a notification daemon on Linux (X11 or Wayland), `osascript` on macOS, native toast on Windows.
+- **Team-safe** — only the lead of an agent tree can notify; delegated workers cannot pop notifications of their own.
+
+If you run DSH headless, over SSH or on a remote box, the Feishu channel is often the only reminder that can reach you.
 
 ## 2. Core features
 
@@ -18,7 +36,7 @@ The lead in an agent team, or the default model, can call the `notify` agent too
 
 ### Timely reminders
 
-The plugin uses built-in logic to decide whether you are actively watching the session that is working. If it decides you are watching, no message reminder of any kind is triggered.
+The plugin uses built-in logic to decide whether you are actively watching the session that is working. If it decides you are watching, normal turns stay silent; a failed, blocked or truncated turn still triggers a reminder.
 
 ### IM notifications (optional)
 
@@ -82,6 +100,10 @@ notify-send -a DSH -i dialog-information "DSH test" "Notification path works"
 
 If nothing pops, the problem is the notification daemon or session D-Bus, not the plugin. `dialog-information` is a freedesktop standard icon name; if your theme lacks it, drop `-i` and the chain check still works. After installing, refresh the Web page once; the Plugins page should show the "Turn notifications" row, and its detail page should have the settings panel.
 
-## 4. License
+## 4. Contributing
+
+Issues and pull requests are welcome: bug reports, platform notes and DSH compatibility fixes are all useful. If dsh-attentive saves you a context switch, a star helps other DSH users find it.
+
+## 5. License
 
 MIT.
