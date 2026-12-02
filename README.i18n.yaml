@@ -6,8 +6,8 @@
 # After editing either side, re-record the pair:
 #   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
 /dsh-attentive:
-  en: 520f77fa1f7c734e
-  zh: 5c51ffc72366eba3
+  en: 8239c56dec36f8b9
+  zh: bd7e0b39eefdb740
 /dsh-attentive/1-introduction:
   en: dde6de7be33f0994
   zh: 382b783a01644890

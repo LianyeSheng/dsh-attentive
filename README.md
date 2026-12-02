@@ -3,6 +3,7 @@
 English | [中文](/README.zh.md)
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![npm](https://img.shields.io/npm/v/dsh-attentive?style=flat-square&color=4D6BFE)](https://www.npmjs.com/package/dsh-attentive)
 [![platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-4D6BFE?style=flat-square)](#platform-requirements)
 [![license](https://img.shields.io/badge/license-MIT-4D6BFE?style=flat-square)](/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/LianyeSheng/dsh-attentive?style=flat-square&color=4D6BFE)](https://github.com/LianyeSheng/dsh-attentive/stargazers)
