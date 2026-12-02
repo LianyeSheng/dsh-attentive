@@ -60,9 +60,6 @@ test('the shipped Chinese copy is the established wording', () => {
   assert.equal(zh.approval({ tool: 'bash', reason: '要执行删除' }), '工具：bash；要执行删除')
   assert.equal(zh.approval({ tool: 'bash', reason: '' }), '工具：bash', 'a missing reason keeps the tool alone')
   assert.equal(zh.approval({ tool: '', reason: '' }), '', 'nothing named means the caller falls back')
-  assert.equal(zh.queued({ level: 'success', sound: true }), '已排队：回合结束时发送（success，带音效）')
-  assert.equal(zh.queued({ level: 'error', sound: false }), '已排队：回合结束时发送（error，静音）')
-  assert.equal(zh.silent(), '已排队：本回合结束时保持静默')
 })
 
 test('the English copy names the same things', () => {
@@ -71,8 +68,6 @@ test('the English copy names the same things', () => {
   assert.equal(en.errorFallback, 'The turn ended with an error')
   assert.equal(en.questionFallback, 'DSH is waiting for your answer')
   assert.equal(en.approval({ tool: 'bash', reason: 'delete 3 files' }), 'bash — delete 3 files')
-  assert.equal(en.queued({ level: 'success', sound: true }), 'Queued: sent when the turn ends (success, with sound)')
-  assert.equal(en.silent(), 'Queued: stay silent when this turn ends')
 })
 
 test('resolveOptions keeps defaults and ignores malformed overrides', () => {

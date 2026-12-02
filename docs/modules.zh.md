@@ -141,8 +141,8 @@
 | `sound` | boolean | 只有显式 `false` 静音；默认 `true` |
 
   - 入队键是 `exec.agent.id`，不是 session id；没有 `exec.agent` 时照样返回工具结果但不入队（测试里通过 `{ agent: { id: 's1' } }` 入队）。
-  - 重复调用是后写覆盖：`setPending` 覆盖仍待发的决定并返回 `{ call, previous }`；工具回执写明本轮第几次调用，若替换的是消息，带上它的标题与内容（替换的是 `skip` 时单独说明）。`turn/start` 与 `turn/end` 重置调用计数。
-  - 工具的 `render` 用注册时捕获的 `options` 调 `resolveLanguage`，再 `notificationText(locale)`。因为 `language` 是 volatile，这里有一个已知例外：详情页改语言后，弹窗和面板立刻变，但工具在 transcript 里的回执要等插件重载。
+  - 重复调用是后写覆盖：`setPending` 覆盖仍待发的决定并返回 `{ call, previous }`；工具回执写明本轮第几次调用，若替换的是消息，带上它的标题与内容（替换的是 `skip` 时单独说明）。`turn/start` 与 `turn/end` 重置调用计数。回执给模型读，固定英文。
+  - 工具的 `render` 用 `tool.ts` 里的 `RECEIPT_TEXT` 输出英文回执（`queued`/`silent` 加上重复调用提示）；`notify.ts` 的弹窗文案才是双语，所以不再存在回执语言的例外。
   - 成员摘除仅在 `leadOnly` 为真时启用：`agent/created`（`{ global: true }`）对 `origin === 'subagent'` 的 agent 调 `agent.ctx.tools.restrict({ deny: ['notify'] })`；`agent/disposed` 释放对应的 disposer；激活时已存在的成员立即补摘；`ctx.tools.guard` 拒绝成员对 `notify` 的残留调用，错误码 `NOTIFY_LEAD_ONLY`。
   - 指导语只在 `guidance && tool` 时注册（任一项为 false 都没有）：`systemPrompt.section` 的 `order` 是 3200，`systemPrompt.context` 的 `order` 是 130；两者对 `origin === 'subagent'` 的 Session 返回空串。提醒在 `hasPending(session.id) || wasAnnounced(session.id)` 时返回空串，并且每四个请求才出现一次（`stepsInTurn % 4`）。
 - **失败模式**：`agent.ctx` 缺失导致 `restrict` 抛错 → 记 `tool-hide-failed`，不影响激活；guard 只在工具也开启时注册；工具关闭时指导语一并消失（这是代码行为，与“guidance 独立”的直觉相反）。
@@ -153,7 +153,7 @@
 - **职责**：把 `turn/end` 的 reason 变成一个默认通知计划；实现“标题 + 正文”两槽合成；定义 `LEVELS` 与 `FALLBACK_TITLE`。
 - **对外接口**：`planNotification(reason, snapshot, options, text): NotificationPlan | null`、`composeNotification(planned, override, cue): ComposedNotification`、`LEVELS`、`FALLBACK_TITLE`、`NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT`、`notificationText(locale)`。
 - **关键不变式**：
-  - 通知文案归这个模块：`NotificationText` 是解析后的形状（字符串与格式化函数），`LocalizedNotificationText = LocalizedText<NotificationText>` 是双语表，`notificationText(locale)` 返回解析后的形状。别的模块不再持有这些句子。
+  - 用户可见的通知文案归这个模块（只含弹窗）：`NotificationText` 是解析后的形状（字符串与格式化函数），`LocalizedNotificationText = LocalizedText<NotificationText>` 是双语表，`notificationText(locale)` 返回解析后的形状。工具回执在 `tool.ts` 里，固定英文。
   - `completed` → `notifyOnCompleted`；标题 `titleCompleted` 或 Session 标题；正文最后助手文本；cue `completed`。
   - `error` → `notifyOnError`；标题 `titleError`；正文 `clean(reason.error.message ?? snapshot.detail) || text.errorFallback`；cue `error`。
   - `blocked`/`max-tokens` → `notifyOnAttention`；标题 `titleAttention`；正文固定 `text.blocked`/`text.maxTokens`；cue `attention`。
@@ -177,7 +177,7 @@
   - `resolveLanguage` 每次调用重新决定 locale，所以面板改 `language` 后下一张通知就变；只有偏好读取被缓存。
   - `localizeText` 遍历表里的每个字段：字符串保持字符串，格式化函数保持函数。`LocalizedText<Text>` 让缺 `zh` 或缺 `en` 变成编译错误，取词函数也不会凭空造键。
   - 面板文案不再注入：`client.ts` 自己持有 `UI_TEXT`；`scripts/build-client-copy.mjs` 在两次 tsc 之后只把通用的 `localizeText`/`resolveLocale` 运行时复制进 `dist/client.js`，剥掉 tsc 因 type-only import 而追加的 `export {};`，并拒绝任何残留的顶层 import/export。`pnpm run build` 就是两次 tsc 加这个脚本。
-  - 只有用户可见文本是双语的：通知正文、面板文案、飞书文案、locale 元数据和 README/docs。config schema 的 description、`notify` 工具的 description 与参数 description、guidance/reminder 提示，以及 platform/connector 内部错误日志保持英文，因为读它们的是开发者或模型，不是最终用户。
+  - 只有用户可见文本是双语的：通知正文、面板文案、飞书文案、locale 元数据和 README/docs。config schema 的 description、`notify` 工具的 description、参数 description 与回执、guidance/reminder 提示，以及 platform/connector 内部错误日志保持英文，因为读它们的是开发者或模型，不是最终用户。
   - 偏好探测的完整顺序：
 
 | 顺序 | 探针 | 成功条件 | `source` |

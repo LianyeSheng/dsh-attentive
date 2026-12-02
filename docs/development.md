@@ -53,10 +53,10 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 
 | Location | Action |
 | --- | --- |
-| Sentences the Host writes itself | `src/notify.ts`: add the field to `NotificationText`, write its `zh`/`en` pair in `NOTIFICATION_TEXT`, and let `notificationText(locale)` resolve it; call sites use `text.<field>` |
+| User-facing notification copy | `src/notify.ts`: add the field to `NotificationText`, write its `zh`/`en` pair in `NOTIFICATION_TEXT`, and let `notificationText(locale)` resolve it; call sites use `text.<field>` |
 | Panel copy and hints | `src/client.ts`: add the field to `UiCopy` and both values to `UI_TEXT`; keep the control label/description in sync. Slots are `{name}`-style templates rendered by the client's `format` helper, not functions |
-| Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER` or the tool description in `src/tool.ts`; this text and its examples are English, and tests assert the key sentences by regex |
-| Tests | `notify.test.js` asserts every notification row in both languages; `i18n.test.js` covers the generic resolver; client copy is asserted across a language switch |
+| Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER`, the tool description or `RECEIPT_TEXT` in `src/tool.ts`; this text and its examples are English-only, and tests assert the key sentences by regex or exact line |
+| Tests | `notify.test.js` asserts every user-facing notification row in both languages; `i18n.test.js` covers the generic resolver; client copy is asserted across a language switch |
 
 `locale/zh.json` and `locale/en.json` hold only the plugin's title/description in the DSH plugin list, not runtime notification copy.
 

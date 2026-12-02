@@ -130,7 +130,7 @@ sequenceDiagram
 - **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、`dndCommand`、图标/音效/标题/长度/日志等都在 activation 时定型。
 - **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
 - **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 还有一个例外：`notify` 工具的 transcript 回执用 apply 时的快照，见 `docs/modules.md`。
+- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
 
 ## 7. presence 链路与 `activityHoldMs` 的分工
 

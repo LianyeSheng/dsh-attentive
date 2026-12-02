@@ -14,9 +14,7 @@
 
 import type { Options } from './config.ts'
 import type { Recorder } from './delivery.ts'
-import { resolveLanguage } from './language.ts'
-import { LEVELS, notificationText } from './notify.ts'
-import type { NotificationText } from './notify.ts'
+import { LEVELS } from './notify.ts'
 import { oneLine, plainText } from './text.ts'
 import type { Agent, Disposer, PluginContext, Session } from './types.ts'
 import type { PendingDecision, TurnQueue } from './turn.ts'
@@ -104,19 +102,42 @@ interface NotifyInput {
   sound?: unknown
 }
 
-/** The transcript line for one result, in the activation's language. */
-function receiptLine(text: NotificationText, value: ToolResult): string {
+/**
+ * The transcript lines the tool writes back to the agent.
+ *
+ * A tool result is read by the model, not shown as a user popup, so it is
+ * English-only; the popup copy in `notify.ts` stays bilingual.
+ */
+const RECEIPT_TEXT = {
+  queued: ({ level, sound }: { level: string; sound: boolean }): string =>
+    `Queued: sent when the turn ends (${level}${sound ? ', with sound' : ', silent'})`,
+  silent: (): string => 'Queued: stay silent when this turn ends',
+  replaced: ({ call, title, body }: { call: number; title: string; body: string }): string =>
+    `This is call ${call} in this turn; repeating a call replaces the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
+  skippedOver: ({ call, title, body }: { call: number; title: string; body: string }): string =>
+    `This is call ${call} in this turn; this skip also clears the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
+  replacedSkip: ({ call }: { call: number }): string =>
+    `This is call ${call} in this turn; this message replaces the previous decision, which was a skip.`,
+  skippedOverSkip: ({ call }: { call: number }): string =>
+    `This is call ${call} in this turn; the turn stays silent, as it did after the previous skip.`,
+  emptySlot: '(empty; the turn default fills it)',
+}
+
+/** The transcript line for one result; English only, because the model reads it. */
+function receiptLine(value: ToolResult): string {
   const call = value.call ?? 0
   const previous = value.previous
   if (call > 1 && previous !== undefined) {
     if (previous.skip) {
-      return value.queued ? text.replacedSkip({ call }) : text.skippedOverSkip({ call })
+      return value.queued ? RECEIPT_TEXT.replacedSkip({ call }) : RECEIPT_TEXT.skippedOverSkip({ call })
     }
-    const title = previous.title === '' ? text.emptySlot : previous.title
-    const body = previous.body === '' ? text.emptySlot : previous.body
-    return value.queued ? text.replaced({ call, title, body }) : text.skippedOver({ call, title, body })
+    const title = previous.title === '' ? RECEIPT_TEXT.emptySlot : previous.title
+    const body = previous.body === '' ? RECEIPT_TEXT.emptySlot : previous.body
+    return value.queued ? RECEIPT_TEXT.replaced({ call, title, body }) : RECEIPT_TEXT.skippedOver({ call, title, body })
   }
-  return value.queued ? text.queued({ level: value.level ?? '', sound: value.sound === true }) : text.silent()
+  return value.queued
+    ? RECEIPT_TEXT.queued({ level: value.level ?? '', sound: value.sound === true })
+    : RECEIPT_TEXT.silent()
 }
 
 /**
@@ -166,10 +187,7 @@ export function registerNotifyTool(ctx: PluginContext, options: Options, turns: 
     output: {
       schema: { type: 'object', additionalProperties: true },
       render: (_args: unknown, value: ToolResult) => {
-        // The transcript line speaks the same language as the popup does.
-        const { locale } = resolveLanguage(ctx, options)
-        const text = notificationText(locale)
-        return [{ type: 'text', text: receiptLine(text, value) }]
+        return [{ type: 'text', text: receiptLine(value) }]
       },
     },
     isConcurrencySafe: () => true,

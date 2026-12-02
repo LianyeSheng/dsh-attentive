@@ -53,10 +53,10 @@
 
 | 位置 | 动作 |
 | --- | --- |
-| Host 自己写的句子 | `src/notify.ts`：`NotificationText` 加字段、`NOTIFICATION_TEXT` 写 zh/en 一对，由 `notificationText(locale)` 解析；调用点用 `text.<字段>` |
+| 用户可见的通知文案 | `src/notify.ts`：`NotificationText` 加字段、`NOTIFICATION_TEXT` 写 zh/en 一对，由 `notificationText(locale)` 解析；调用点用 `text.<字段>` |
 | 面板文案/提示 | `src/client.ts`：`UiCopy` 加字段、`UI_TEXT` 写中英两值；控件 label/description 同步。带槽位的行是 `{name}` 模板，由客户端的 `format` 填空，不再写成函数 |
-| 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER` 或工具 description；这段文本和示例都是英文，测试按正则断言关键句 |
-| 测试 | `notify.test.js` 每条通知文案两种语言各断言一次；`i18n.test.js` 测通用取词器；client 文案按语言切换断言 |
+| 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER`、工具 description 或 `RECEIPT_TEXT`；这段文本和示例都是英文，测试按正则或整行断言关键句 |
+| 测试 | `notify.test.js` 每条用户可见通知文案两种语言各断言一次；`i18n.test.js` 测通用取词器；client 文案按语言切换断言 |
 
 `locale/zh.json`、`locale/en.json` 只放插件在 DSH 插件列表里的标题/描述，不放运行时通知文案。
 

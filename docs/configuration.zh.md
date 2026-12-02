@@ -62,7 +62,7 @@
 - **为什么只有这 14 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
 - **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
 - **写了为什么有时像没生效**：不是 volatile 的字段（`enabled`、`command`、`icon*`、`debugLog` 等）在 activation 时定型，改配置后要重载插件；`enabled` 虽然总开关但不在 `Config` 里，面板根本没有这个控件。`watchPresence`、`leadOnly`、`tool`、`guidance` 也是 activation 时决定。
-- **一个例外**：`notify` 工具的 transcript 回执用 apply 时捕获的 `options`，所以面板改 `language` 后，弹窗和面板文字立即变，工具回执仍说旧语言，直到插件重载。
+- **给 agent 看的文字固定英文**：`notify` 工具的 transcript 回执是给模型读的，不是给用户的，所以固定英文、不跟随 `language`；改语言只影响弹窗和面板文案。
 - **schema 只管面板写入**：`presenceWindowMs` 的 `min(1000).max(60000)`、`activityHoldMs` 的 `min(3000).max(600000)`、`language` 的 union 是设置表单的约束；手写 `config` 绕过它们，只受 `resolveOptions` 的有限非负数字检查。
 
 ## 4. 连接器通道（`feishuSend` / `feishuTarget`）

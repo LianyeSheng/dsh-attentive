@@ -548,7 +548,7 @@ test('a queued message replaces the fallback, so the user is told once', async (
   assert.equal(sent[0].body, '4210 files total')
 })
 
-/** The transcript line one tool result renders, in the harness's language. */
+/** The transcript line one tool result renders; agent-facing text is English-only. */
 function receipt(tool, value) {
   return tool.output.render({}, value)[0].text
 }
@@ -562,14 +562,14 @@ test('a repeat call replaces the earlier reminder and reports the call count', a
   assert.equal(first.call, 1, 'the first call is counted')
   assert.equal(first.previous, undefined, 'nothing precedes the first call')
   assert.equal('previous' in first, false, 'the absent field is omitted, not undefined')
-  assert.equal(receipt(tool, first), '已排队：回合结束时发送（success，带音效）')
+  assert.equal(receipt(tool, first), 'Queued: sent when the turn ends (success, with sound)')
 
   const second = await tool.execute({ title: '第二次', body: '乙' }, { agent: { id: 's1' } })
   assert.equal(second.call, 2)
   assert.deepEqual(second.previous, { skip: false, title: '第一次', body: '甲' })
   const line = receipt(tool, second)
-  assert.match(line, /本轮为第 2 次调用/)
-  assert.match(line, /上一次调用的标题为：第一次，内容为：甲/)
+  assert.match(line, /This is call 2 in this turn/)
+  assert.match(line, /previous title: “第一次”, previous body: “甲”/)
 
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 30, reason: { kind: 'completed' } } })
   await waitForEvents(app.log, ['queued-send', 'sent'])
@@ -590,8 +590,8 @@ test('a skip after a message clears the turn and names the replaced message', as
   assert.equal(value.call, 2)
   assert.deepEqual(value.previous, { skip: false, title: '先提醒', body: '这条会被撤掉' })
   const line = receipt(tool, value)
-  assert.match(line, /本操作会跳过本轮的提醒/)
-  assert.match(line, /上一次调用的标题为：先提醒，内容为：这条会被撤掉/)
+  assert.match(line, /this skip also clears the previous reminder/)
+  assert.match(line, /previous title: “先提醒”, previous body: “这条会被撤掉”/)
 
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 31, reason: { kind: 'completed' } } })
   await waitForEvent(app.log, 'fallback-skipped')
@@ -610,7 +610,7 @@ test('a message after a skip replaces the skip', async () => {
   const value = await tool.execute({ title: '继续提醒', body: '乙' }, { agent: { id: 's1' } })
   assert.equal(value.call, 2)
   assert.deepEqual(value.previous, { skip: true, title: '', body: '' })
-  assert.match(receipt(tool, value), /覆盖上一次调用选择跳过的决定/)
+  assert.match(receipt(tool, value), /replaces the previous decision, which was a skip/)
 
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 32, reason: { kind: 'completed' } } })
   await waitForEvents(app.log, ['queued-send', 'sent'])
@@ -633,7 +633,7 @@ test('the notify call count resets with the next turn', async () => {
   app.dispose()
   assert.equal(value.call, 1, 'the new turn starts again at 1')
   assert.equal(value.previous, undefined)
-  assert.equal(receipt(tool, value), '已排队：回合结束时发送（success，带音效）')
+  assert.equal(receipt(tool, value), 'Queued: sent when the turn ends (success, with sound)')
 })
 
 test('a title-only call keeps the turn summary in the body slot', async () => {

@@ -46,20 +46,6 @@ export interface NotificationText {
   approvalFallback: string
   /** Body for an approval request: the tool it wants to run and why. */
   approval: (parts: { tool: string; reason: string }) => string
-  /** Tool result: a message was queued for the end of the turn. */
-  queued: (parts: { level: string; sound: boolean }) => string
-  /** Tool result: silence was queued for the end of the turn. */
-  silent: () => string
-  /** Tool result: this call replaced an earlier message; names its title and body. */
-  replaced: (parts: { call: number; title: string; body: string }) => string
-  /** Tool result: this skip cancels an earlier message; names its title and body. */
-  skippedOver: (parts: { call: number; title: string; body: string }) => string
-  /** Tool result: this call replaces an earlier skip, which had no text to name. */
-  replacedSkip: (parts: { call: number }) => string
-  /** Tool result: this skip repeats an earlier skip. */
-  skippedOverSkip: (parts: { call: number }) => string
-  /** Placeholder for a slot the earlier call left empty. */
-  emptySlot: string
 }
 
 /** The notification copy in both languages. */
@@ -75,34 +61,6 @@ export const NOTIFICATION_TEXT: LocalizedNotificationText = {
   approval: {
     zh: ({ tool, reason }) => [tool === '' ? '' : `工具：${tool}`, reason].filter((part) => part !== '').join('；'),
     en: ({ tool, reason }) => [tool, reason].filter((part) => part !== '').join(' — '),
-  },
-  queued: {
-    zh: ({ level, sound }) => `已排队：回合结束时发送（${level}${sound ? '，带音效' : '，静音'}）`,
-    en: ({ level, sound }) => `Queued: sent when the turn ends (${level}${sound ? ', with sound' : ', silent'})`,
-  },
-  silent: {
-    zh: () => '已排队：本回合结束时保持静默',
-    en: () => 'Queued: stay silent when this turn ends',
-  },
-  replaced: {
-    zh: ({ call, title, body }) => `本轮为第 ${call} 次调用，重复调用会替换上一次调用的提醒内容，上一次调用的标题为：${title}，内容为：${body}。`,
-    en: ({ call, title, body }) => `This is call ${call} in this turn; repeating a call replaces the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
-  },
-  skippedOver: {
-    zh: ({ call, title, body }) => `本轮为第 ${call} 次调用，本操作会跳过本轮的提醒，包括上一次的调用，上一次调用的标题为：${title}，内容为：${body}。`,
-    en: ({ call, title, body }) => `This is call ${call} in this turn; this skip also clears the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
-  },
-  replacedSkip: {
-    zh: ({ call }) => `本轮为第 ${call} 次调用，本次内容会覆盖上一次调用选择跳过的决定。`,
-    en: ({ call }) => `This is call ${call} in this turn; this message replaces the previous decision, which was a skip.`,
-  },
-  skippedOverSkip: {
-    zh: ({ call }) => `本轮为第 ${call} 次调用，本操作会继续跳过本轮的提醒（上一次调用同样选择了跳过）。`,
-    en: ({ call }) => `This is call ${call} in this turn; the turn stays silent, as it did after the previous skip.`,
-  },
-  emptySlot: {
-    zh: '（空，回合末沿用默认）',
-    en: '(empty; the turn default fills it)',
   },
 }
 
