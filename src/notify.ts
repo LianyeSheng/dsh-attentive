@@ -10,7 +10,8 @@
 
 import type { Options } from './config.ts'
 import type { Cue } from './cues.ts'
-import type { NotificationText } from './i18n.ts'
+import { localizeText } from './i18n.ts'
+import type { Locale, LocalizedText } from './i18n.types.ts'
 import { oneLine, plainText, truncate } from './text.ts'
 import type { TurnReason } from './types.ts'
 
@@ -23,6 +24,66 @@ export const LEVELS: Record<string, string> = {
   info: 'attention',
   warning: 'attention',
   error: 'error',
+}
+
+/**
+ * Every sentence the notification layer writes itself.
+ *
+ * This is the resolved shape: text rows are strings and formatter rows are
+ * functions. The bilingual table below has the same fields, each carrying its
+ * Chinese and English value side by side.
+ */
+export interface NotificationText {
+  /** Body when a turn stopped and cannot continue without the human. */
+  blocked: string
+  /** Body when a turn hit its output ceiling. */
+  maxTokens: string
+  /** Body when a turn failed without an error message. */
+  errorFallback: string
+  /** Body when the agent asks a question whose text is empty. */
+  questionFallback: string
+  /** Body for an approval request that named neither tool nor reason. */
+  approvalFallback: string
+  /** Body for an approval request: the tool it wants to run and why. */
+  approval: (parts: { tool: string; reason: string }) => string
+  /** Tool result: a message was queued for the end of the turn. */
+  queued: (parts: { level: string; sound: boolean }) => string
+  /** Tool result: silence was queued for the end of the turn. */
+  silent: () => string
+}
+
+/** The notification copy in both languages. */
+export type LocalizedNotificationText = LocalizedText<NotificationText>
+
+/** The shipped notification copy; one row per sentence this layer writes. */
+export const NOTIFICATION_TEXT: LocalizedNotificationText = {
+  blocked: { zh: '需要你的输入才能继续', en: 'Waiting for your input to continue' },
+  maxTokens: { zh: '输出达到长度上限，回合被截断', en: 'Output hit the length limit and the turn was cut off' },
+  errorFallback: { zh: '回合因错误结束', en: 'The turn ended with an error' },
+  questionFallback: { zh: 'DSH 在等你的回答', en: 'DSH is waiting for your answer' },
+  approvalFallback: { zh: '等你批准工具调用', en: 'Waiting for your approval' },
+  approval: {
+    zh: ({ tool, reason }) => [tool === '' ? '' : `工具：${tool}`, reason].filter((part) => part !== '').join('；'),
+    en: ({ tool, reason }) => [tool, reason].filter((part) => part !== '').join(' — '),
+  },
+  queued: {
+    zh: ({ level, sound }) => `已排队：回合结束时发送（${level}${sound ? '，带音效' : '，静音'}）`,
+    en: ({ level, sound }) => `Queued: sent when the turn ends (${level}${sound ? ', with sound' : ', silent'})`,
+  },
+  silent: {
+    zh: () => '已排队：本回合结束时保持静默',
+    en: () => 'Queued: stay silent when this turn ends',
+  },
+}
+
+/**
+ * Resolve the notification copy for one language.
+ *
+ * @param locale - the language to speak.
+ * @returns plain strings and formatters, ready for {@link planNotification}.
+ */
+export function notificationText(locale: Locale): NotificationText {
+  return localizeText(NOTIFICATION_TEXT, locale)
 }
 
 /** What one turn produced, as the plan reads it. */

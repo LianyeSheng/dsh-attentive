@@ -8,6 +8,7 @@ import {
   Config,
   DEFAULTS,
   FALLBACK_TITLE,
+  NOTIFICATION_TEXT,
   notificationArgs,
   DECISION_REMINDER,
   NOTIFY_GUIDANCE,
@@ -21,14 +22,58 @@ import {
   resolveIcon,
   resolveOptions,
   resolveSound,
-  textFor,
+  notificationText,
   textOf,
   truncate,
 } from '../dist/index.js'
 
 /** The plugin's copy in the two languages, as a caller writes from it. */
-const zh = textFor('zh')
-const en = textFor('en')
+const zh = notificationText('zh')
+const en = notificationText('en')
+
+/**
+ * Call one row of the copy: string rows are their own value, formatter rows are
+ * called with arguments that exercise every slot.
+ */
+function say(row) {
+  if (typeof row !== 'function') return row
+  return row({ tool: 'bash', reason: '要执行删除', level: 'success', sound: true })
+}
+
+test('both languages carry every notification sentence, and they differ', () => {
+  for (const [key, pair] of Object.entries(NOTIFICATION_TEXT)) {
+    const chinese = say(pair.zh)
+    const english = say(pair.en)
+    assert.equal(typeof chinese, 'string', `${key} is text in Chinese`)
+    assert.ok(chinese.trim() !== '', `${key} is written in Chinese`)
+    assert.ok(english.trim() !== '', `${key} is written in English`)
+    assert.notEqual(english, chinese, `${key} is actually translated`)
+  }
+})
+
+test('the shipped Chinese copy is the established wording', () => {
+  assert.equal(zh.blocked, '需要你的输入才能继续')
+  assert.equal(zh.maxTokens, '输出达到长度上限，回合被截断')
+  assert.equal(zh.errorFallback, '回合因错误结束')
+  assert.equal(zh.questionFallback, 'DSH 在等你的回答')
+  assert.equal(zh.approvalFallback, '等你批准工具调用')
+  assert.equal(zh.approval({ tool: 'bash', reason: '要执行删除' }), '工具：bash；要执行删除')
+  assert.equal(zh.approval({ tool: 'bash', reason: '' }), '工具：bash', 'a missing reason keeps the tool alone')
+  assert.equal(zh.approval({ tool: '', reason: '' }), '', 'nothing named means the caller falls back')
+  assert.equal(zh.queued({ level: 'success', sound: true }), '已排队：回合结束时发送（success，带音效）')
+  assert.equal(zh.queued({ level: 'error', sound: false }), '已排队：回合结束时发送（error，静音）')
+  assert.equal(zh.silent(), '已排队：本回合结束时保持静默')
+})
+
+test('the English copy names the same things', () => {
+  assert.equal(en.blocked, 'Waiting for your input to continue')
+  assert.equal(en.maxTokens, 'Output hit the length limit and the turn was cut off')
+  assert.equal(en.errorFallback, 'The turn ended with an error')
+  assert.equal(en.questionFallback, 'DSH is waiting for your answer')
+  assert.equal(en.approval({ tool: 'bash', reason: 'delete 3 files' }), 'bash — delete 3 files')
+  assert.equal(en.queued({ level: 'success', sound: true }), 'Queued: sent when the turn ends (success, with sound)')
+  assert.equal(en.silent(), 'Queued: stay silent when this turn ends')
+})
 
 test('resolveOptions keeps defaults and ignores malformed overrides', () => {
   assert.deepEqual(resolveOptions(undefined), DEFAULTS)

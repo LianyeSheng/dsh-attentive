@@ -26,14 +26,16 @@
  * account reports `connected`; the account stream is followed from the section's
  * first mount, never from activation, and aborted when the section goes away.
  *
- * Static client module: no imports, no exports, no JSX. React and the module
- * loader arrive through the factory's `require`, and the Component is built with
- * `React.createElement`, so the built `dist/client.js` stays a single script that
- * registers itself the moment the bundle is evaluated.
+ * Static client module: no runtime imports, no exports, no JSX. A type-only
+ * import is erased, the panel copy lives in this file, and the build injects
+ * only the generic text resolver into the built script. React and the module
+ * loader arrive through the factory's `require`, and the Component is built
+ * with `React.createElement`, so the built `dist/client.js` stays a single
+ * script that registers itself when the bundle is evaluated.
  */
 
-/** The two languages the plugin writes its own UI text in. */
-type UiLocale = 'zh' | 'en'
+/** Shared bilingual types; type-only, erased from the static bundle. */
+import type { Locale, LocalizedText } from './i18n.types.js'
 
 /** Package name the panel answers to; also the client module id. */
 const PACKAGE = 'dsh-attentive'
@@ -60,12 +62,7 @@ const CONNECTOR_FIRST_FRAME_MS = 5000
 // Copy
 // ---------------------------------------------------------------------------
 
-/**
- * Every string the panel renders, in both languages.
- *
- * Kept beside the markup rather than in the package's `locale/` files: this file
- * is a static script the browser loads on its own, so it ships its copy with it.
- */
+/** Every string the detail-page panel renders. */
 interface UiCopy {
   /** Also the slot entry's label and the reuse of it as the first section title. */
   readonly settingsTitle: string
@@ -83,7 +80,8 @@ interface UiCopy {
   readonly feishuDisconnected: string
   readonly feishuUnsupported: string
   readonly receiverLabel: string
-  readonly receiverPlaceholder: (name: string) => string
+  /** Template with `{name}`. */
+  readonly receiverPlaceholder: string
   readonly receiverSelf: string
   readonly activityHoldLabel: string
   readonly activityHoldDescription: string
@@ -104,132 +102,91 @@ interface UiCopy {
   readonly watching: string
   readonly away: string
   readonly hiddenDetail: string
-  readonly watchingDetail: (seconds: number) => string
-  readonly idleDetail: (seconds: number) => string
-  readonly beatsDetail: (count: number) => string
-  readonly seconds: (amount: string) => string
-  readonly percent: (amount: string) => string
+  /** Template with `{seconds}`. */
+  readonly watchingDetail: string
+  /** Template with `{seconds}`. */
+  readonly idleDetail: string
+  /** Template with `{count}`. */
+  readonly beatsDetail: string
+  /** Template with `{amount}`. */
+  readonly seconds: string
+  /** Template with `{amount}`. */
+  readonly percent: string
   readonly loading: string
   readonly unavailable: string
   readonly notWritable: string
-  readonly writeFailed: (reason: string) => string
-}
-
-const UI_TEXT: Record<UiLocale, UiCopy> = {
-  zh: {
-    settingsTitle: '设置',
-    notificationsTitle: '通知',
-    developerTitle: '开发者',
-    languageLabel: '语言',
-    languageDescription: '插件自己写的文字语言；自动跟随 DSH 界面',
-    languageAuto: '自动',
-    connectorsTitle: '连接器',
-    feishuLabel: '飞书提醒',
-    feishuDescription: '通过已授权的飞书连接器再发一份提醒，离开电脑也能收到。',
-    feishuNoConnectors: '这个 DSH 版本没有连接器，暂时用不了。',
-    feishuNotInstalled: '先去「连接器」安装飞书连接器。',
-    feishuChecking: '正在检查飞书连接…',
-    feishuDisconnected: '先去「连接器 → 飞书」完成授权。',
-    feishuUnsupported: '当前版本不支持',
-    receiverLabel: '接收者（可选）',
-    receiverPlaceholder: name => `留空 = 发给我自己（${name}）`,
-    receiverSelf: '当前登录账号',
-    activityHoldLabel: '离开间隔',
-    activityHoldDescription: '最后一次交互之后多久仍算正在看',
-    presenceWindowLabel: '静音窗口',
-    presenceWindowDescription: '心跳的有效期，过期就当作你已经离开',
-    minTurnLabel: '最短回合',
-    minTurnDescription: '更短的回合不提醒',
-    volumeLabel: '音量',
-    volumeDescription: '提醒音的音量',
-    notifyOnCompleted: '完成时提醒',
-    notifyOnError: '出错时提醒',
-    notifyOnAttention: '需要你时提醒',
-    notifyOnAborted: '中断时提醒',
-    respectDnd: '勿扰时静音',
-    suppressWhileChildrenRun: '等子代理时静音',
-    debugPresence: '调试模式',
-    debugPresenceDescription: '在这个页面显示实时的心跳判定',
-    watching: '正在看',
-    away: '没在看',
-    hiddenDetail: '页面不可见或未聚焦',
-    watchingDetail: seconds => `心跳正常 · 最近一次交互 ${seconds} 秒前`,
-    idleDetail: seconds => `超过 ${seconds} 秒没有交互`,
-    beatsDetail: count => `已上报心跳 ${count} 次`,
-    seconds: amount => `${amount} 秒`,
-    percent: amount => `${amount}%`,
-    loading: '正在读取设置…',
-    unavailable: '这个 profile 没有启用设置服务，改不了',
-    notWritable: '这个 profile 里改不了这个字段',
-    writeFailed: reason => `没保存成功：${reason}`,
-  },
-  en: {
-    settingsTitle: 'Settings',
-    notificationsTitle: 'Notifications',
-    developerTitle: 'Developer',
-    languageLabel: 'Language',
-    languageDescription: 'Language of the text this plugin writes; Auto follows the DSH interface',
-    languageAuto: 'Auto',
-    connectorsTitle: 'Connectors',
-    feishuLabel: 'Feishu reminders',
-    feishuDescription: 'Also send every reminder through the authorized Feishu connector, so it reaches you while you are away.',
-    feishuNoConnectors: 'This DSH version has no connectors, so this stays off.',
-    feishuNotInstalled: 'Install the Feishu connector in Connectors first.',
-    feishuChecking: 'Checking the Feishu connection…',
-    feishuDisconnected: 'Authorize Feishu in Connectors first.',
-    feishuUnsupported: 'This version does not support it.',
-    receiverLabel: 'Receiver (optional)',
-    receiverPlaceholder: name => `Empty = send to me (${name})`,
-    receiverSelf: 'the signed-in account',
-    activityHoldLabel: 'Idle hold',
-    activityHoldDescription: 'How long after the last interaction the page still counts as watching',
-    presenceWindowLabel: 'Presence window',
-    presenceWindowDescription: 'How long a heartbeat stays valid before you count as away',
-    minTurnLabel: 'Shortest turn',
-    minTurnDescription: 'Turns shorter than this raise no reminder',
-    volumeLabel: 'Volume',
-    volumeDescription: 'Volume of the reminder sound',
-    notifyOnCompleted: 'Notify when a turn completes',
-    notifyOnError: 'Notify when a turn fails',
-    notifyOnAttention: 'Notify when a turn needs you',
-    notifyOnAborted: 'Notify when a turn is interrupted',
-    respectDnd: 'Stay silent while Do Not Disturb is on',
-    suppressWhileChildrenRun: 'Stay silent while child agents run',
-    debugPresence: 'Debug mode',
-    debugPresenceDescription: 'Show the live heartbeat decision on this page',
-    watching: 'Watching',
-    away: 'Not watching',
-    hiddenDetail: 'Page hidden or unfocused',
-    watchingDetail: seconds => `Heartbeat healthy · last interaction ${seconds}s ago`,
-    idleDetail: seconds => `No interaction for over ${seconds}s`,
-    beatsDetail: count => `${count} heartbeat${count === 1 ? '' : 's'} reported`,
-    seconds: amount => `${amount} s`,
-    percent: amount => `${amount}%`,
-    loading: 'Reading settings…',
-    unavailable: 'This profile runs no settings service, so these controls cannot change',
-    notWritable: 'This profile cannot change this field live',
-    writeFailed: reason => `Could not save: ${reason}`,
-  },
+  /** Template with `{reason}`. */
+  readonly writeFailed: string
 }
 
 /**
- * Decide which language the panel speaks.
- *
- * Mirrors the Host half's `resolveLocale`: the plugin's own `language` setting
- * wins when it names one, otherwise the DSH interface decides, and only a
- * primary `zh` tag is Chinese — every other language, including `ja`, falls back
- * to English.
- *
- * @param forced - the plugin's `language` setting (`auto`, `zh`, `en`).
- * @param active - DSH's active interface locale, such as `zh-CN` or `en`.
- * @returns the language to render.
+ * The generic helpers are injected from dist/i18n.js by
+ * scripts/build-client-copy.mjs; the client is a classic script and cannot
+ * import the Host module at runtime.
  */
-function pickUiLocale(forced: unknown, active: unknown): UiLocale {
-  const override = typeof forced === 'string' ? forced.trim().toLowerCase().split(/[-_]/)[0] : ''
-  if (override === 'zh') return 'zh'
-  if (override === 'en') return 'en'
-  const primary = typeof active === 'string' ? active.trim().toLowerCase().split(/[-_]/)[0] : ''
-  return primary === 'zh' ? 'zh' : 'en'
+declare function localizeText<Text extends object>(text: LocalizedText<Text>, locale: Locale): Text
+declare function resolveLocale(signals?: {
+  override?: string
+  preference?: string | null
+}): Locale
+
+/** The panel copy in both languages. */
+const UI_TEXT: LocalizedText<UiCopy> = {
+  settingsTitle: { zh: "设置", en: "Settings" },
+  notificationsTitle: { zh: "通知", en: "Notifications" },
+  developerTitle: { zh: "开发者", en: "Developer" },
+  languageLabel: { zh: "语言", en: "Language" },
+  languageDescription: { zh: "插件自己写的文字语言；自动跟随 DSH 界面", en: "Language of the text this plugin writes; Auto follows the DSH interface" },
+  languageAuto: { zh: "自动", en: "Auto" },
+  connectorsTitle: { zh: "连接器", en: "Connectors" },
+  feishuLabel: { zh: "飞书提醒", en: "Feishu reminders" },
+  feishuDescription: { zh: "通过已授权的飞书连接器再发一份提醒，离开电脑也能收到。", en: "Also send every reminder through the authorized Feishu connector, so it reaches you while you are away." },
+  feishuNoConnectors: { zh: "这个 DSH 版本没有连接器，暂时用不了。", en: "This DSH version has no connectors, so this stays off." },
+  feishuNotInstalled: { zh: "先去「连接器」安装飞书连接器。", en: "Install the Feishu connector in Connectors first." },
+  feishuChecking: { zh: "正在检查飞书连接…", en: "Checking the Feishu connection…" },
+  feishuDisconnected: { zh: "先去「连接器 → 飞书」完成授权。", en: "Authorize Feishu in Connectors first." },
+  feishuUnsupported: { zh: "当前版本不支持", en: "This version does not support it." },
+  receiverLabel: { zh: "接收者（可选）", en: "Receiver (optional)" },
+  receiverPlaceholder: { zh: "留空 = 发给我自己（{name}）", en: "Empty = send to me ({name})" },
+  receiverSelf: { zh: "当前登录账号", en: "the signed-in account" },
+  activityHoldLabel: { zh: "离开间隔", en: "Idle hold" },
+  activityHoldDescription: { zh: "最后一次交互之后多久仍算正在看", en: "How long after the last interaction the page still counts as watching" },
+  presenceWindowLabel: { zh: "静音窗口", en: "Presence window" },
+  presenceWindowDescription: { zh: "心跳的有效期，过期就当作你已经离开", en: "How long a heartbeat stays valid before you count as away" },
+  minTurnLabel: { zh: "最短回合", en: "Shortest turn" },
+  minTurnDescription: { zh: "更短的回合不提醒", en: "Turns shorter than this raise no reminder" },
+  volumeLabel: { zh: "音量", en: "Volume" },
+  volumeDescription: { zh: "提醒音的音量", en: "Volume of the reminder sound" },
+  notifyOnCompleted: { zh: "完成时提醒", en: "Notify when a turn completes" },
+  notifyOnError: { zh: "出错时提醒", en: "Notify when a turn fails" },
+  notifyOnAttention: { zh: "需要你时提醒", en: "Notify when a turn needs you" },
+  notifyOnAborted: { zh: "中断时提醒", en: "Notify when a turn is interrupted" },
+  respectDnd: { zh: "勿扰时静音", en: "Stay silent while Do Not Disturb is on" },
+  suppressWhileChildrenRun: { zh: "等子代理时静音", en: "Stay silent while child agents run" },
+  debugPresence: { zh: "调试模式", en: "Debug mode" },
+  debugPresenceDescription: { zh: "在这个页面显示实时的心跳判定", en: "Show the live heartbeat decision on this page" },
+  watching: { zh: "正在看", en: "Watching" },
+  away: { zh: "没在看", en: "Not watching" },
+  hiddenDetail: { zh: "页面不可见或未聚焦", en: "Page hidden or unfocused" },
+  watchingDetail: { zh: "心跳正常 · 最近一次交互 {seconds} 秒前", en: "Heartbeat healthy · last interaction {seconds}s ago" },
+  idleDetail: { zh: "超过 {seconds} 秒没有交互", en: "No interaction for over {seconds}s" },
+  beatsDetail: { zh: "已上报心跳 {count} 次", en: "Heartbeats reported: {count}" },
+  seconds: { zh: "{amount} 秒", en: "{amount} s" },
+  percent: { zh: "{amount}%", en: "{amount}%" },
+  loading: { zh: "正在读取设置…", en: "Reading settings…" },
+  unavailable: { zh: "这个 profile 没有启用设置服务，改不了", en: "This profile runs no settings service, so these controls cannot change" },
+  notWritable: { zh: "这个 profile 里改不了这个字段", en: "This profile cannot change this field live" },
+  writeFailed: { zh: "没保存成功：{reason}", en: "Could not save: {reason}" },
+}
+
+/** The panel copy for one language. */
+function uiText(locale: Locale): UiCopy {
+  return localizeText(UI_TEXT, locale)
+}
+
+/** Fill one `{key}` template from the panel copy. */
+function format(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''))
 }
 
 // ---------------------------------------------------------------------------
@@ -402,9 +359,11 @@ interface ClientReact {
 }
 
 /** The client module loader: one entry per plugin, built at page load. */
-interface Window {
-  __ModuleLoader__: {
-    load(entry: { id: string; factory: (require: (specifier: string) => unknown) => unknown }): void
+declare global {
+  interface Window {
+    __ModuleLoader__: {
+      load(entry: { id: string; factory: (require: (specifier: string) => unknown) => unknown }): void
+    }
   }
 }
 
@@ -566,7 +525,7 @@ const SIGNED_IN_AS: readonly RegExp[] = [
  * @param locale - the panel's language.
  * @returns the string to show, or `undefined` when the value carries none.
  */
-function localizedText(value: unknown, locale: UiLocale): string | undefined {
+function localizedText(value: unknown, locale: Locale): string | undefined {
   if (typeof value === 'string') return value
   const record = asRecord(value)
   if (record === undefined) return undefined
@@ -587,7 +546,7 @@ function localizedText(value: unknown, locale: UiLocale): string | undefined {
  * @param locale - the panel's language.
  * @returns the name, or `null` when the copy does not carry one.
  */
-function feishuNameOf(entry: ConnectorAccountEntry | null, locale: UiLocale): string | null {
+function feishuNameOf(entry: ConnectorAccountEntry | null, locale: Locale): string | null {
   if (entry === null) return null
   const display = entry.display
   const copy = entry.copy
@@ -1511,9 +1470,13 @@ window.__ModuleLoader__.load({
          *
          * @returns the resolved UI language.
          */
-        const uiLocale = (): UiLocale => {
+        const uiLocale = (): Locale => {
           const snapshot = ctx.locale.getLocale()
-          return pickUiLocale(panel.display('language'), snapshot?.active)
+          const forced = panel.display('language')
+          return resolveLocale({
+            override: typeof forced === 'string' ? forced : undefined,
+            preference: snapshot?.active,
+          })
         }
 
         // ---- the heartbeat ------------------------------------------------
@@ -1644,7 +1607,7 @@ window.__ModuleLoader__.load({
           }, [ours])
           if (!ours) return null
           const locale = uiLocale()
-          const text = UI_TEXT[locale]
+          const text = uiText(locale)
 
           /** Whether the profile declares this field writable right now. */
           const enabled = (field: string): boolean =>
@@ -1656,7 +1619,7 @@ window.__ModuleLoader__.load({
           /** The failure line under one row, or null. */
           const failure = (field: string): string | null => {
             const reason = state.errors[field]
-            return reason === undefined ? null : text.writeFailed(reason)
+            return reason === undefined ? null : format(text.writeFailed, { reason })
           }
 
           const switchControl = (
@@ -1720,8 +1683,8 @@ window.__ModuleLoader__.load({
             const dragging = panel.dragOf(spec.field)
             const position = dragging ?? uiFromStored(spec, asNumber(panel.display(spec.field), 0))
             const readout = spec.unit === 'percent'
-              ? text.percent(formatAmount(position))
-              : text.seconds(formatAmount(position))
+              ? format(text.percent, { amount: formatAmount(position) })
+              : format(text.seconds, { amount: formatAmount(position) })
             return row(spec.field, label, description, h('div', { style: STYLES.control },
               h(Slider, {
                 key: `slider:${spec.field}`,
@@ -1781,7 +1744,7 @@ window.__ModuleLoader__.load({
             h('input', {
               type: 'text',
               value: receiverValue,
-              placeholder: text.receiverPlaceholder(receiverName),
+              placeholder: format(text.receiverPlaceholder, { name: receiverName }),
               'aria-label': text.receiverLabel,
               'data-notify-field': FEISHU_TARGET,
               disabled: !enabled(FEISHU_TARGET),
@@ -1853,9 +1816,9 @@ window.__ModuleLoader__.load({
           const watching = state.presence.watching
           const seconds = Math.max(0, Math.floor((state.presence.now - state.presence.lastActivityAt) / 1000))
           const detail = watching
-            ? text.watchingDetail(seconds)
+            ? format(text.watchingDetail, { seconds })
             : state.presence.visible && state.presence.focused
-              ? text.idleDetail(seconds)
+              ? format(text.idleDetail, { seconds })
               : text.hiddenDetail
           const stateColor = watching
             ? 'var(--dsw-alias-state-success-primary)'
@@ -1897,7 +1860,7 @@ window.__ModuleLoader__.load({
             })),
             h('span', { style: { ...STYLES.presenceState, color: stateColor } }, watching ? text.watching : text.away),
             h('span', { style: STYLES.presenceDetail }, detail)),
-          h('div', { style: STYLES.presenceNote }, text.beatsDetail(state.presence.beats)))
+          h('div', { style: STYLES.presenceNote }, format(text.beatsDetail, { count: state.presence.beats })))
 
           const debugOn = asChecked(panel.display(DEBUG_FIELD))
           const developerRows: unknown[] = [
@@ -1935,7 +1898,7 @@ window.__ModuleLoader__.load({
           name: 'plugins.detail.section',
           id: 'dsh-attentive:settings',
           order: 40,
-          label: () => UI_TEXT[uiLocale()].settingsTitle,
+          label: () => uiText(uiLocale()).settingsTitle,
         }, Section))
       },
 
@@ -1944,7 +1907,7 @@ window.__ModuleLoader__.load({
        * module has no exports, so this is the only way to reach them without
        * going through the rendered tree.
        */
-      internals: { pickUiLocale, createPresenceStore, UI_TEXT },
+      internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText },
     }
   },
 })

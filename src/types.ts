@@ -216,7 +216,11 @@ export interface DisposableConnector extends Connector {
  */
 export interface PluginContext {
   effect(effect: () => Disposer | void, label?: string): Disposer
-  on(event: string, listener: (...args: any[]) => unknown, options?: { global?: boolean }): Disposer
+  on(
+    event: string,
+    listener: (...args: any[]) => unknown,
+    options?: { global?: boolean; prepend?: boolean },
+  ): Disposer
   get(name: string): unknown
   logger?: { warn?(message: string, error?: unknown): void }
   tools: ToolsService

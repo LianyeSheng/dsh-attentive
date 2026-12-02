@@ -8,6 +8,11 @@
  * a fake `require` to get a fresh activation, then drives it with a fake
  * `setInterval`, a controllable clock, and a minimal React fake that renders the
  * registered Component into a plain tree.
+ *
+ * The Chinese fixture copy and zh-locale assertions in this file are deliberate
+ * localization coverage, not accidental test data: the Feishu fixtures carry
+ * the real zh/en copy pairs, and the zh assertions pin the Chinese UI while the
+ * English assertions beside them pin the translated UI. Keep them bilingual.
  */
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
@@ -657,7 +662,7 @@ async function open(run, options) {
 // Heartbeat
 // ---------------------------------------------------------------------------
 
-test('可见且聚焦但超过默认 hold 没有交互时，tick 不 mark', () => {
+test('a tick after the default hold with no interaction leaves the Session unmarked', () => {
   const run = start()
   try {
     assert.equal(run.marks.length, 0, 'apply 本身不发送心跳')
@@ -669,7 +674,7 @@ test('可见且聚焦但超过默认 hold 没有交互时，tick 不 mark', () =
   }
 })
 
-test('pointermove 之后的 tick mark 主视图会话', () => {
+test('a tick after pointermove marks the main-view Session', () => {
   const run = start()
   try {
     assert.equal(run.page.fire('window', 'pointermove'), 1)
@@ -681,7 +686,7 @@ test('pointermove 之后的 tick mark 主视图会话', () => {
   }
 })
 
-test('最后一次交互超过 hold 之后停止 mark', () => {
+test('marking stops once the last interaction is older than the hold', () => {
   const run = start({ config: { activityHoldMs: { get: () => 1_000 } } })
   try {
     run.page.fire('window', 'wheel')
@@ -701,7 +706,7 @@ test('最后一次交互超过 hold 之后停止 mark', () => {
   }
 })
 
-test('activityHoldMs 每拍重新读取，改值立即生效', () => {
+test('activityHoldMs is re-read every tick, so a changed value applies immediately', () => {
   let hold = 20_000
   const config = { activityHoldMs: { get: () => hold } }
   const run = start({ config })
@@ -725,7 +730,7 @@ test('activityHoldMs 每拍重新读取，改值立即生效', () => {
   }
 })
 
-test('清理函数移除 interval 与全部监听器', () => {
+test('the cleanup removes the interval and every listener', () => {
   const run = start()
   try {
     assert.equal(run.page.intervals.length, 1)
@@ -746,7 +751,7 @@ test('清理函数移除 interval 与全部监听器', () => {
   }
 })
 
-test('窗口失焦或页面隐藏时不 mark', () => {
+test('an unfocused window or a hidden page leaves the Session unmarked', () => {
   const run = start()
   try {
     run.page.focused = false
@@ -768,7 +773,7 @@ test('窗口失焦或页面隐藏时不 mark', () => {
   }
 })
 
-test('focus 与 visibilitychange 在可见且聚焦时算一次活动', () => {
+test('focus and visibilitychange each count as one activity while visible and focused', () => {
   const run = start({ config: { activityHoldMs: { get: () => 1_000 } } })
   try {
     run.page.clock += 5_000
@@ -794,7 +799,7 @@ test('focus 与 visibilitychange 在可见且聚焦时算一次活动', () => {
   }
 })
 
-test('注册的交互事件与 passive/capture 选项', () => {
+test('the interaction events register with the right passive/capture options', () => {
   const run = start()
   try {
     assert.deepEqual(
@@ -818,7 +823,7 @@ test('注册的交互事件与 passive/capture 选项', () => {
   }
 })
 
-test('没有主视图会话时 tick 不 mark', () => {
+test('a tick with no main-view Session marks nothing', () => {
   const run = start({ byId: { s1: { id: 's1', retainedBy: { mainView: 0 } } } })
   try {
     run.page.fire('window', 'pointermove')
@@ -833,8 +838,8 @@ test('没有主视图会话时 tick 不 mark', () => {
 // Language
 // ---------------------------------------------------------------------------
 
-test('pickUiLocale 与 Host 的 resolveLocale 判定一致', () => {
-  const { pickUiLocale } = start().plugin.internals
+test('the injected locale resolver follows the Host language contract', () => {
+  const { resolveLocale } = start().plugin.internals
   try {
     const cases = [
       ['auto', 'zh', 'zh'],
@@ -848,7 +853,11 @@ test('pickUiLocale 与 Host 的 resolveLocale 判定一致', () => {
       ['AUTO', 'ZH-CN', 'zh'],
     ]
     for (const [forced, active, expected] of cases) {
-      assert.equal(pickUiLocale(forced, active), expected, `pickUiLocale(${forced}, ${active})`)
+      assert.equal(
+        resolveLocale({ override: forced, preference: active }),
+        expected,
+        `resolveLocale({ override: ${forced}, preference: ${active} })`,
+      )
     }
   } finally {
     restoreGlobals()
@@ -859,7 +868,7 @@ test('pickUiLocale 与 Host 的 resolveLocale 判定一致', () => {
 // The panel
 // ---------------------------------------------------------------------------
 
-test('非本插件的 subject 一律返回 null', () => {
+test('any subject that is not this bundle returns null', () => {
   const run = start()
   try {
     assert.equal(render(run, { subject: { kind: 'item', id: 'someone-else' } }).tree, null)
@@ -872,7 +881,7 @@ test('非本插件的 subject 一律返回 null', () => {
   }
 })
 
-test('没有打开本插件的详情页就不读设置', async () => {
+test('settings are not read until the bundle detail page opens', async () => {
   const connectors = createConnectorAccounts()
   const run = start({ connectors })
   try {
@@ -896,7 +905,7 @@ test('没有打开本插件的详情页就不读设置', async () => {
   }
 })
 
-test('四组 section 的标题随界面语言切换', async () => {
+test('the four section titles follow the interface language', async () => {
   const run = start()
   try {
     const zh = await open(run)
@@ -920,7 +929,7 @@ test('四组 section 的标题随界面语言切换', async () => {
   }
 })
 
-test('插件的 language 设置压过界面语言', async () => {
+test('the plugin language setting overrides the interface language', async () => {
   const run = start({ settings: createSettings({ value: { language: 'en' } }) })
   try {
     const view = await open(run)
@@ -931,7 +940,7 @@ test('插件的 language 设置压过界面语言', async () => {
   }
 })
 
-test('控件覆盖设置、连接器、通知、开发者四组的全部字段', async () => {
+test('the controls cover every field in the settings, connectors, notifications and developer sections', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -977,7 +986,7 @@ test('控件覆盖设置、连接器、通知、开发者四组的全部字段',
   }
 })
 
-test('点开关立刻用 revision 写入，返回的新 revision 供下一次写入', async () => {
+test('a switch click writes at once with the revision and returns the next one', async () => {
   const run = start()
   try {
     let view = await open(run)
@@ -1004,7 +1013,7 @@ test('点开关立刻用 revision 写入，返回的新 revision 供下一次写
   }
 })
 
-test('分段按钮写入 language', async () => {
+test('a segmented button writes the language setting', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -1020,7 +1029,7 @@ test('分段按钮写入 language', async () => {
   }
 })
 
-test('超出滑块范围的既有取值照样如实显示', async () => {
+test('a stored value beyond the slider range is still shown truthfully', async () => {
   const run = start({ settings: createSettings({ value: { presenceWindowMs: 30_000 } }) })
   try {
     const view = await open(run)
@@ -1033,7 +1042,7 @@ test('超出滑块范围的既有取值照样如实显示', async () => {
   }
 })
 
-test('滑块拖动只改本地读数，松手才写入并换算成毫秒', async () => {
+test('dragging a slider changes only the local readout; releasing writes it in milliseconds', async () => {
   const run = start()
   try {
     let view = await open(run)
@@ -1060,7 +1069,7 @@ test('滑块拖动只改本地读数，松手才写入并换算成毫秒', async
   }
 })
 
-test('写入冲突时重新 describe 并用新 revision 重试一次', async () => {
+test('a write conflict re-describes and retries once with the new revision', async () => {
   const run = start({ settings: createSettings({ conflictOnce: true }) })
   try {
     ;(await open(run)).field('notifyOnError').props.onClick()
@@ -1074,7 +1083,7 @@ test('写入冲突时重新 describe 并用新 revision 重试一次', async () 
   }
 })
 
-test('调试模式打开时状态行跟随心跳快照', async () => {
+test('with debug mode on the status line follows the heartbeat snapshot', async () => {
   const run = start({ settings: createSettings({ value: { debugPresence: true } }) })
   try {
     await open(run)
@@ -1108,7 +1117,7 @@ test('调试模式打开时状态行跟随心跳快照', async () => {
   }
 })
 
-test('调试模式关闭时不渲染状态行', async () => {
+test('with debug mode off no status line renders', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -1121,7 +1130,7 @@ test('调试模式关闭时不渲染状态行', async () => {
   }
 })
 
-test('没有设置服务时控件禁用并给出提示，不崩', async () => {
+test('a missing settings service disables the controls with a notice instead of crashing', async () => {
   const run = start({ settings: createSettings({ describeError: new Error('no settings provider is mounted') }) })
   try {
     const view = await open(run)
@@ -1137,7 +1146,7 @@ test('没有设置服务时控件禁用并给出提示，不崩', async () => {
   }
 })
 
-test('设置命名空间只经 ctx.get 暴露时，面板照常可写', async () => {
+test('the panel still writes when the settings namespace is only exposed through ctx.get', async () => {
   const run = start({ settingsRemote: 'get' })
   try {
     const view = await open(run)
@@ -1152,7 +1161,7 @@ test('设置命名空间只经 ctx.get 暴露时，面板照常可写', async ()
   }
 })
 
-test('完全没有设置服务时，心跳仍然照常上报', async () => {
+test('the heartbeat still reports with no settings service at all', async () => {
   const run = start({ settingsRemote: 'absent' })
   try {
     const view = await open(run)
@@ -1166,7 +1175,7 @@ test('完全没有设置服务时，心跳仍然照常上报', async () => {
   }
 })
 
-test('profile 里找不到本插件的命名空间时也给同样的提示', async () => {
+test('a profile without the plugin namespace gets the same notice', async () => {
   const run = start({ settings: createSettings({ ns: null }) })
   try {
     const view = await open(run)
@@ -1177,7 +1186,7 @@ test('profile 里找不到本插件的命名空间时也给同样的提示', asy
   }
 })
 
-test('只有 volatile 字段可改，其余控件禁用并保留悬停提示', async () => {
+test('only volatile fields stay editable; the rest disable and keep their tooltip', async () => {
   const fields = { ...SCHEMA_FIELDS }
   delete fields.notifyOnError
   delete fields.language
@@ -1195,7 +1204,7 @@ test('只有 volatile 字段可改，其余控件禁用并保留悬停提示', a
   }
 })
 
-test('组件卸载后订阅与原生监听器都被清理', async () => {
+test('unmounting the component clears subscriptions and native listeners', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -1216,7 +1225,7 @@ test('组件卸载后订阅与原生监听器都被清理', async () => {
   }
 })
 
-test('presence store 的 snapshot 与订阅契约', () => {
+test('the presence store snapshot and subscription contract', () => {
   const run = start({ config: { activityHoldMs: { get: () => 1_000 } } })
   try {
     const { createPresenceStore } = run.plugin.internals
@@ -1260,7 +1269,7 @@ test('presence store 的 snapshot 与订阅契约', () => {
 // Connectors: the Feishu reminder row
 // ---------------------------------------------------------------------------
 
-test('没有连接器功能时，连接器分组禁用并说明原因', async () => {
+test('without connector support the connector section disables and explains why', async () => {
   const run = start()
   try {
     const zh = await open(run)
@@ -1282,7 +1291,7 @@ test('没有连接器功能时，连接器分组禁用并说明原因', async ()
   }
 })
 
-test('有连接器但没有飞书账号时提示先安装', async () => {
+test('with connectors but no Feishu account it asks to install one first', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([{ key: '@deepseek-ai/dsh-wecom', packageName: '@deepseek-ai/dsh-wecom', display: { phase: 'connected' } }])
   const run = start({ connectors })
@@ -1298,7 +1307,7 @@ test('有连接器但没有飞书账号时提示先安装', async () => {
   }
 })
 
-test('账号条目没有包名时按 key 里的 feishu 识别', async () => {
+test('an account entry without a package name is recognized by feishu in its key', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([{ key: 'feishu:default', display: { phase: 'connected' } }])
   const run = start({ connectors })
@@ -1311,7 +1320,7 @@ test('账号条目没有包名时按 key 里的 feishu 识别', async () => {
   }
 })
 
-test('飞书账号检查中禁用，流推到已连接后开关立即可用', async () => {
+test('the switch disables while the Feishu account is checked and enables when the stream says connected', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('checking')])
   const run = start({ connectors })
@@ -1334,7 +1343,7 @@ test('飞书账号检查中禁用，流推到已连接后开关立即可用', as
   }
 })
 
-test('飞书账号未授权时开关禁用，点击也不写设置', async () => {
+test('an unauthorized Feishu account disables the switch and a click writes nothing', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('disconnected')])
   const run = start({ connectors, settings: createSettings({ value: { feishuSend: true } }) })
@@ -1363,7 +1372,7 @@ test('飞书账号未授权时开关禁用，点击也不写设置', async () =>
   }
 })
 
-test('飞书已连接时点开关用 revision 写 feishuSend，并显示接收者', async () => {
+test('with Feishu connected the switch writes feishuSend at the current revision and reveals the recipient', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('connected')])
   const run = start({ connectors })
@@ -1395,7 +1404,7 @@ test('飞书已连接时点开关用 revision 写 feishuSend，并显示接收�
   }
 })
 
-test('接收者输入在失焦或回车时写盘，placeholder 带登录者名字', async () => {
+test('the recipient input saves on blur or Enter and the placeholder names the signed-in user', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('connected')])
   const run = start({ connectors, settings: createSettings({ value: { feishuSend: true } }) })
@@ -1431,7 +1440,7 @@ test('接收者输入在失焦或回车时写盘，placeholder 带登录者名�
   }
 })
 
-test('拿不到登录者名字时 placeholder 用当前登录账号', async () => {
+test('the placeholder falls back to the signed-in account when the name is unavailable', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('connected', { detail: { zh: '已连接。', en: 'Connected.' } })])
   const run = start({ connectors, settings: createSettings({ value: { feishuSend: true } }) })
@@ -1446,7 +1455,7 @@ test('拿不到登录者名字时 placeholder 用当前登录账号', async () =
   }
 })
 
-test('卸载与 ctx.effect 清理都会 abort 账号流', async () => {
+test('unmounting and the ctx.effect cleanup both abort the account stream', async () => {
   const unmounted = createConnectorAccounts()
   unmounted.push([feishuAccount('connected')])
   const first = start({ connectors: unmounted })
@@ -1473,7 +1482,7 @@ test('卸载与 ctx.effect 清理都会 abort 账号流', async () => {
   }
 })
 
-test('账号流抛错时面板不崩，状态落到未授权', async () => {
+test('an account stream error leaves the panel usable and the state unauthorized', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('checking')])
   const run = start({ connectors })
@@ -1495,7 +1504,7 @@ test('账号流抛错时面板不崩，状态落到未授权', async () => {
   }
 })
 
-test('账号流五秒不给第一帧时当作未授权，下次挂载重试', async () => {
+test('an account stream with no first frame for five seconds counts as unauthorized and retries next mount', async () => {
   const connectors = createConnectorAccounts()
   const run = start({ connectors })
   try {
@@ -1519,7 +1528,7 @@ test('账号流五秒不给第一帧时当作未授权，下次挂载重试', as
   }
 })
 
-test('设置 schema 缺字段时飞书行禁用并提示当前版本不支持', async () => {
+test('a settings schema missing a field disables the Feishu row and says this version does not support it', async () => {
   for (const missing of ['feishuSend', 'feishuTarget']) {
     const fields = { ...SCHEMA_FIELDS }
     delete fields[missing]
@@ -1540,7 +1549,7 @@ test('设置 schema 缺字段时飞书行禁用并提示当前版本不支持', 
   }
 })
 
-test('连接器命名空间经 ctx.get 暴露时同样可用', async () => {
+test('the connector namespace also works when exposed through ctx.get', async () => {
   const connectors = createConnectorAccounts()
   connectors.push([feishuAccount('connected')])
   const run = start({ connectors, connectorsRemote: 'get' })

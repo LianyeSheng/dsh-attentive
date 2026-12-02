@@ -14,8 +14,8 @@
 
 import type { Options } from './config.ts'
 import type { Recorder } from './delivery.ts'
-import { resolveText } from './language.ts'
-import { LEVELS } from './notify.ts'
+import { resolveLanguage } from './language.ts'
+import { LEVELS, notificationText } from './notify.ts'
 import { oneLine, plainText } from './text.ts'
 import type { Agent, Disposer, PluginContext, Session } from './types.ts'
 import type { PendingDecision, TurnQueue } from './turn.ts'
@@ -48,8 +48,8 @@ blocked turn notifies anyway.
 
 **Write it short — the popup is a small bubble.** Start the body with what the user must do next (confirm, choose,
 paste a path); when there is nothing to do, start with the result. One sentence is best, never more than two.
-- \`确认后我继续合并。\`
-- \`已合并到 main，47 项测试通过。\`
+- \`Confirm and I'll continue with the merge.\`
+- \`Merged to main; 47 tests pass.\`
 The rest belongs in your reply, not in the popup.
 Inside \`run_code\`, call \`tools.notify(...)\` exactly the same way.`
 
@@ -159,7 +159,8 @@ export function registerNotifyTool(ctx: PluginContext, options: Options, turns: 
       schema: { type: 'object', additionalProperties: true },
       render: (_args: unknown, value: ToolResult) => {
         // The transcript line speaks the same language as the popup does.
-        const { text } = resolveText(ctx, options)
+        const { locale } = resolveLanguage(ctx, options)
+        const text = notificationText(locale)
         return [{
           type: 'text',
           text: value.queued

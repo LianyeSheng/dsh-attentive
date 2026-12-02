@@ -26,8 +26,8 @@
 
 import type { Options, OptionSource } from './config.ts'
 import type { Notify, Recorder } from './delivery.ts'
-import { resolveText } from './language.ts'
-import { composeNotification, FALLBACK_TITLE, LEVELS, planNotification } from './notify.ts'
+import { resolveLanguage } from './language.ts'
+import { composeNotification, FALLBACK_TITLE, LEVELS, notificationText, planNotification } from './notify.ts'
 import { oneLine, plainText, textOf, truncate } from './text.ts'
 import type {
   Agent, ApprovalRequest, PluginContext, Session, SessionEvent, SessionTitleService, TurnReason,
@@ -235,7 +235,8 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     // One snapshot for this decision: the settings page may have written any of
     // the live fields since the previous turn.
     const active = options.current()
-    const { text } = resolveText(ctx, active)
+    const { locale } = resolveLanguage(ctx, active)
+    const text = notificationText(locale)
     const elapsedMs = state.startedAt === 0 ? Infinity : Date.now() - state.startedAt
     const snapshot = { label: sessionTitleOf(session, state, active), detail: state.detail, elapsedMs }
     const outcome = reason?.kind
@@ -371,7 +372,8 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     try {
       const active = options.current()
       if (!active.enabled || !active.notifyOnAttention) return
-      const { locale, text } = resolveText(ctx, active)
+      const { locale } = resolveLanguage(ctx, active)
+      const text = notificationText(locale)
       const session = sessionOf(request)
       const state = session === undefined ? undefined : stateFor(session)
       const queued = session === undefined ? undefined : takePending(session.id)
@@ -412,7 +414,8 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     try {
       const active = options.current()
       if (!active.enabled || !active.notifyOnAttention) return
-      const { text } = resolveText(ctx, active)
+      const { locale } = resolveLanguage(ctx, active)
+      const text = notificationText(locale)
       const session = sessionOf(request)
       const state = session === undefined ? undefined : stateFor(session)
       const queued = session === undefined ? undefined : takePending(session.id)

@@ -1,8 +1,8 @@
 /**
  * Which language this activation speaks, and where that answer came from.
  *
- * The plugin's own sentences are bilingual ({@link TEXT}), so every notification
- * needs one language before it is composed. Three signals decide it, in order:
+ * Every notification needs one language before its copy is resolved. Three
+ * signals decide it, in order:
  *
  * 1. the plugin's `language` setting, when it names one;
  * 2. DSH's stored language preference — the value the browser half uses;
@@ -22,7 +22,7 @@
  */
 
 import type { Options } from './config.ts'
-import { resolveLocale, textFor, type Locale, type NotificationText } from './i18n.ts'
+import { resolveLocale, type Locale } from './i18n.ts'
 import type { ClientModulesService, PluginContext, SettingsService } from './types.ts'
 import { optionalService } from './types.ts'
 
@@ -40,12 +40,10 @@ export interface LocaleReading {
   source: LocaleSource
 }
 
-/** The language one notification speaks, its copy, and the probe behind it. */
-export interface ResolvedText {
+/** The language one notification speaks and the probe behind it. */
+export interface ResolvedLanguage {
   /** The language to write this notification in. */
   locale: Locale
-  /** {@link TEXT} picked for `locale`. */
-  text: NotificationText
   /** Which probe supplied the preference: `client-modules`, `settings` or `none`. */
   source: LocaleSource
 }
@@ -172,14 +170,14 @@ function storedPreference(ctx: PluginContext): LocaleReading {
 }
 
 /**
- * Decide the language and pick the copy for one notification.
+ * Decide the language for one notification.
  *
  * @param ctx - the plugin context.
  * @param options - resolved options; `language` overrides the stored preference.
- * @returns `{ locale, text, source }`, computed afresh for every notification.
+ * @returns `{ locale, source }`, computed afresh for every notification.
  */
-export function resolveText(ctx: PluginContext, options: Options): ResolvedText {
+export function resolveLanguage(ctx: PluginContext, options: Options): ResolvedLanguage {
   const { preference, source } = storedPreference(ctx)
   const locale = resolveLocale({ override: options.language, preference, env: process.env })
-  return { locale, text: textFor(locale), source }
+  return { locale, source }
 }

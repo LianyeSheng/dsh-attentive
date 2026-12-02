@@ -6,11 +6,11 @@
 # After editing either side, re-record the pair:
 #   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
 /the-browser-half:
-  en: 3f344e4f744843ac
-  zh: e4ae135dbdfa48b1
+  en: 152dc9bc7f89158e
+  zh: 0792c60785c4acb0
 /the-browser-half/1-the-single-file-constraint-and-load-shape:
-  en: 886b29f9fbf24280
-  zh: c1691ad882e29c11
+  en: d5427714a462c64b
+  zh: 48976e96b68b896e
 /the-browser-half/2-the-presence-store-contract:
   en: 09678045b53af8f0
   zh: 33576127d09d9b3a
@@ -18,8 +18,8 @@
   en: 3b001dec82f931f3
   zh: 38c7eee32aa282b9
 /the-browser-half/4-the-detail-page-panel:
-  en: 618a4d60883b0a16
-  zh: 0382d4afabc1675d
+  en: 6175652a58a25a81
+  zh: 5bbe1eb74b808f8c
 /the-browser-half/5-the-settings-write-protocol:
   en: 6fda5cb0b983b824
   zh: 2d095f21de71f1ae
@@ -30,5 +30,5 @@
   en: 04ff4721c91daa48
   zh: 95db6a6dc3b3e24d
 /the-browser-half/8-failure-modes-and-tests:
-  en: 99e012b422364475
-  zh: a335503fbd1ba8b1
+  en: 32233bb0f1e1d462
+  zh: 00e48c81352ff63a

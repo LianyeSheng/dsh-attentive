@@ -91,7 +91,7 @@ sequenceDiagram
 下面的顺序来自 `src/turn.ts` 的 `endTurn` 实现（文件头注释只是概述，不是逐步顺序）：
 
 1. **事件入口**：`handleEvent` 先看 `activation.enabled`；`leadOnly` 为真且 `session.header.origin === 'subagent'` 时直接返回。这两项是 activation 时快照，不是 volatile。
-2. **取一次设置快照**：`active = options.current()`，`resolveText(ctx, active)`，算 `elapsedMs`（没有 `turn/start` 时是 `Infinity`），组装 `{label, detail, elapsedMs}`。
+2. **取一次设置快照**：`active = options.current()`，用 `resolveLanguage(ctx, active)` 定语言，再用 `notificationText(locale)` 取该语言的文案，算 `elapsedMs`（没有 `turn/start` 时是 `Infinity`），组装 `{label, detail, elapsedMs}`。
 3. **取队列与标记**：`queued = takePending(session.id)`（取走即删除），`announced = announcedAt.get(id)` 并立即删除，因为标记只属于本回合；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail` 与 `state.startedAt`。
 4. **算默认通知**：`plan = planNotification(...)`。结果开关（`notifyOnCompleted/Error/Attention/Aborted`）不满足时它是 `null`；`completed/error/blocked/max-tokens/aborted` 各自带标题、正文和 cue。
 5. **lead 明确要求静默**：`queued.skip && !autoOutcome` → 记 `fallback-skipped / queued-skip` 并返回。失败、阻塞、超长不受 `skip` 影响。
@@ -108,6 +108,8 @@ sequenceDiagram
 ## 5. 审批与提问：方案 A 的差别
 
 审批（`approval/request`）和结构化提问（`user-questions/request`）是回合中途发生的，监听器是**被动观察者**：调用 `observeApproval` / `observeQuestion` 后无条件 `return next()`，从不 claim 请求，所以回答者、审批策略和原生 waterfall 都不受影响。
+
+被动不等于靠后。两个监听器都以 `{ prepend: true }` 注册，因为 Cordis 的 waterfall 在第一个不调用 `next()` 的监听器处终止，而 Web 端转发 Remote 的回答器（它 claim 交互请求）比本插件先注册。按默认顺序，观察器根本不会执行：回答器做决定，弹窗就丢了。prepend 只改变观察器执行的时机；它仍然 `return next()`，谁做决定不变。
 
 它们与普通回合的差别只有四点：
 
@@ -152,13 +154,13 @@ sequenceDiagram
 
 **为什么 Host 自己 spawn，而不是走浏览器通知。** 通知必须在“用户不在看页面”时仍然送达：页面可能已关闭、在别的 workspace、或这个 profile 根本没有 Web 客户端。Host 直接调系统命令，天然覆盖这些情况，也不依赖浏览器通知权限；代价是每个平台要维护一套命令与降级逻辑（见 `docs/platform.md`）。
 
-**为什么 client 半边是单文件。** DSH 的浏览器模块加载器按包加载一个静态脚本：`window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`，工厂从模块表 `require('react')`。因此 `src/client.ts` 不能有 import/export/JSX，组件用 `React.createElement` 搭；`tsconfig.client.json` 单独编译，`dist/client.js` 就是发布物本身，不需要额外打包器或运行时依赖。
+**为什么 client 半边是单文件。** DSH 的浏览器模块加载器按包加载一个静态脚本：`window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`，工厂从模块表 `require('react')`。因此 `src/client.ts` 不能有运行时 import/export/JSX，组件用 `React.createElement` 搭。共享类型的 type-only import 在编译时被擦除；构建脚本只注入通用的 `localizeText`/`resolveLocale` 运行时并剥掉模块标记，所以面板文案留在 `client.ts`，`dist/client.js` 仍是 classic script。`tsconfig.client.json` 单独编译，`dist/client.js` 就是发布物本身，不需要额外打包器或运行时依赖。
 
 **为什么 `dist/` 不入库。** 它只是构建产物，提交它会带来合并冲突和“源码与产物不同步”的假象；`prepack`/`prepublishOnly` 在发布前重建，npm 包自带 `dist/`。从仓库软链安装的 profile 必须先 `pnpm run build`，否则找不到 `dist/index.js`。
 
 **为什么回合末才发。** 回合结束才有最终结果和最后一条助手文本，`notify` 工具因此把消息排队而不是立刻弹：不打断模型工作，也不在用户还看着页面时抢注意力；同一回合只有一次自动兜底，队列里也只有一个决定（后写覆盖先写）。审批/提问是唯一的中途例外，因为那时用户必须行动；它消费队列并打标，避免回合末重复。
 
-**为什么通知文案在代码里而不是 locale 文件。** Host 和浏览器两个半边运行在不同进程，没有共享的 locale 运行时；`locale/*.json` 只供 DSH 插件列表显示标题/描述，插件自己写的句子放在 `src/i18n.ts`（Host）和 `client.ts` 的 `UI_TEXT`（页面）里，各自跟 `language` / 界面语言走。
+**为什么通知文案在代码里而不是 locale 文件。** Host 和浏览器两个半边运行在不同进程，没有共享的 locale 运行时；`locale/*.json` 只供 DSH 插件列表显示标题/描述，所以写文案的模块各自持有双语表：通知文案在 `notify.ts`，面板文案在 `client.ts`。`src/i18n.types.d.ts` 只定义词汇（`Locale`、`Localized`、`LocalizedText`）；`src/i18n.ts` 只负责把一张表落成一种语言（`localizeText`）和决定语言。页面运行时不能 import Host 模块，所以 `scripts/build-client-copy.mjs` 把通用取词器复制进 `dist/client.js`；面板自己的 `UI_TEXT` 随它一起编译。只有用户可见文本是双语的；config schema 的 description、工具的 description 与参数、guidance 提示和内部错误日志按设计保持英文，供开发者和模型阅读。
 
 ## 9. 连接器通道（飞书）
 

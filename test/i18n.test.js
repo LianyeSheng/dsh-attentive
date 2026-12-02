@@ -2,14 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  localizeText,
   normalizeLocale,
-  pick,
   readLocalePreference,
+  resolveLanguage,
   resolveLocale,
   resolveOptions,
-  resolveText,
-  textFor,
-  TEXT,
 } from '../dist/index.js'
 
 /**
@@ -17,9 +15,20 @@ import {
  * preference read that never breaks the plugin.
  */
 
-test('a bilingual value is picked by its language', () => {
-  assert.equal(pick({ zh: '甲', en: 'a' }, 'zh'), '甲')
-  assert.equal(pick({ zh: '甲', en: 'a' }, 'en'), 'a')
+test('a bilingual table is resolved to one language', () => {
+  const table = {
+    blocked: { zh: '需要你的输入才能继续', en: 'Waiting for your input to continue' },
+    approval: {
+      zh: ({ tool, reason }) => `工具：${tool}；${reason}`,
+      en: ({ tool, reason }) => `${tool} — ${reason}`,
+    },
+  }
+  const zh = localizeText(table, 'zh')
+  const en = localizeText(table, 'en')
+  assert.equal(zh.blocked, '需要你的输入才能继续')
+  assert.equal(en.blocked, 'Waiting for your input to continue')
+  assert.equal(zh.approval({ tool: 'bash', reason: '要执行删除' }), '工具：bash；要执行删除')
+  assert.equal(en.approval({ tool: 'bash', reason: 'delete 3 files' }), 'bash — delete 3 files')
 })
 
 test('every language tag reduces to Chinese or English', () => {
@@ -60,54 +69,6 @@ test('nothing known means English', () => {
   assert.equal(resolveLocale({}), 'en')
   assert.equal(resolveLocale({ override: 'auto', preference: undefined, env: {} }), 'en')
   assert.equal(resolveLocale({ env: { LANG: '' } }), 'en')
-})
-
-/**
- * Call one row of the copy: string rows are their own value, formatter rows are
- * called with arguments that exercise every slot.
- */
-function say(row) {
-  if (typeof row !== 'function') return row
-  return row({ tool: 'bash', reason: '要执行删除', level: 'success', sound: true })
-}
-
-test('both languages carry every sentence, and they differ', () => {
-  const zh = textFor('zh')
-  const en = textFor('en')
-  for (const key of Object.keys(TEXT)) {
-    const chinese = say(zh[key])
-    const english = say(en[key])
-    assert.equal(typeof chinese, 'string', `${key} is text in Chinese`)
-    assert.ok(chinese.trim() !== '', `${key} is written in Chinese`)
-    assert.ok(english.trim() !== '', `${key} is written in English`)
-    assert.notEqual(english, chinese, `${key} is actually translated`)
-  }
-})
-
-test('the shipped Chinese copy is the established wording', () => {
-  const zh = textFor('zh')
-  assert.equal(zh.blocked, '需要你的输入才能继续')
-  assert.equal(zh.maxTokens, '输出达到长度上限，回合被截断')
-  assert.equal(zh.errorFallback, '回合因错误结束')
-  assert.equal(zh.questionFallback, 'DSH 在等你的回答')
-  assert.equal(zh.approvalFallback, '等你批准工具调用')
-  assert.equal(zh.approval({ tool: 'bash', reason: '要执行删除' }), '工具：bash；要执行删除')
-  assert.equal(zh.approval({ tool: 'bash', reason: '' }), '工具：bash', 'a missing reason keeps the tool alone')
-  assert.equal(zh.approval({ tool: '', reason: '' }), '', 'nothing named means the caller falls back')
-  assert.equal(zh.queued({ level: 'success', sound: true }), '已排队：回合结束时发送（success，带音效）')
-  assert.equal(zh.queued({ level: 'error', sound: false }), '已排队：回合结束时发送（error，静音）')
-  assert.equal(zh.silent(), '已排队：本回合结束时保持静默')
-})
-
-test('the English copy names the same things', () => {
-  const en = textFor('en')
-  assert.equal(en.blocked, 'Waiting for your input to continue')
-  assert.equal(en.maxTokens, 'Output hit the length limit and the turn was cut off')
-  assert.equal(en.errorFallback, 'The turn ended with an error')
-  assert.equal(en.questionFallback, 'DSH is waiting for your answer')
-  assert.equal(en.approval({ tool: 'bash', reason: 'delete 3 files' }), 'bash — delete 3 files')
-  assert.equal(en.queued({ level: 'success', sound: true }), 'Queued: sent when the turn ends (success, with sound)')
-  assert.equal(en.silent(), 'Queued: stay silent when this turn ends')
 })
 
 /** A stub Host context carrying only the services this module probes. */
@@ -179,19 +140,17 @@ test('a malformed service is treated as absent', () => {
   assert.deepEqual(readLocalePreference(ctx), { preference: undefined, source: 'none' })
 })
 
-test('resolveText picks the copy for the decided language', () => {
+test('resolveLanguage decides the language for the copy', () => {
   const ctx = fakeContext({ settings: { describe: () => [{ ns: 'locale', value: { preference: 'zh' } }] } })
-  const chinese = resolveText(ctx, resolveOptions({ language: 'auto' }))
+  const chinese = resolveLanguage(ctx, resolveOptions({ language: 'auto' }))
   assert.equal(chinese.locale, 'zh', 'the stored preference decides when the setting is auto')
-  assert.equal(chinese.text.blocked, '需要你的输入才能继续')
   assert.equal(chinese.source, 'settings')
 
-  const forced = resolveText(ctx, resolveOptions({ language: 'en' }))
+  const forced = resolveLanguage(ctx, resolveOptions({ language: 'en' }))
   assert.equal(forced.locale, 'en', 'the setting still wins')
-  assert.equal(forced.text.blocked, 'Waiting for your input to continue')
 })
 
-test('resolveText reads the stored preference at most once a second', () => {
+test('resolveLanguage reads the stored preference at most once a second', () => {
   let reads = 0
   const rows = [{ ns: 'locale', value: { preference: 'zh' } }]
   const ctx = fakeContext({
@@ -202,12 +161,12 @@ test('resolveText reads the stored preference at most once a second', () => {
       },
     },
   })
-  assert.equal(resolveText(ctx, resolveOptions({ language: 'auto' })).locale, 'zh')
+  assert.equal(resolveLanguage(ctx, resolveOptions({ language: 'auto' })).locale, 'zh')
   // The stub changes, but the answer is reused while the cache is warm.
   rows[0] = { ns: 'locale', value: { preference: 'en' } }
-  assert.equal(resolveText(ctx, resolveOptions({ language: 'auto' })).locale, 'zh')
+  assert.equal(resolveLanguage(ctx, resolveOptions({ language: 'auto' })).locale, 'zh')
   assert.equal(reads, 1, 'the settings probe ran once for both notifications')
   // A different context is never served another activation's answer.
   const other = fakeContext({ settings: { describe: () => [{ ns: 'locale', value: { preference: 'en' } }] } })
-  assert.equal(resolveText(other, resolveOptions({ language: 'auto' })).locale, 'en')
+  assert.equal(resolveLanguage(other, resolveOptions({ language: 'auto' })).locale, 'en')
 })

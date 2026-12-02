@@ -1,6 +1,6 @@
 {
   "name": "dsh-attentive",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Presence-aware desktop notifications for DeepSeek Harness: one popup per turn, silence while you watch, and failures or blocked turns always speak. Linux / macOS / Windows.",
   "type": "module",
   "repository": {
@@ -53,7 +53,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
     "test": "pnpm run build && node --test test/",
     "prepare": "pnpm run build",
