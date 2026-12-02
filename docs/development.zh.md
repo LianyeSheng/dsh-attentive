@@ -11,7 +11,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/`（Host + 单文件 client；构建只注入通用取词器，`UI_TEXT` 随 `client.ts` 编译） |
+| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/`（Host + 单文件 client；构建拼接 `src/client/` 模块、注入通用取词器并清理中间产物） |
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
 | `pnpm test` | 先 `build`，再 `node --test test/`；当前 **231 项全过** |
 | `node --test test/` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
@@ -43,7 +43,8 @@
 | --- | --- |
 | `src/config.ts` | `Options` 加字段；`DEFAULTS` 加默认值；要面板可改就在 `Config` 加同名字段并挂 `.volatile()`，写清 description |
 | 消费模块 | 用 `options.current().<字段>` 而不是 apply 时捕获的变量；只有 activation 语义才用 `activation` 快照 |
-| `src/client.ts` | volatile 且要面板：数字项进 `SLIDERS`，布尔项进 `NOTIFICATION_FIELDS`，文本项单独渲染；兜底值进 `FALLBACKS`，文案进 `src/client.ts` 的 `UI_TEXT` 表 |
+| `src/client/core/panel-model.ts` | volatile 且要面板：数字项进 `SLIDERS`，布尔项进 `NOTIFICATION_FIELDS`，文本项单独渲染；兜底值进 `FALLBACKS` |
+| `src/client/ui/` | 新设置对应的控件、section 渲染器和文案表 |
 | `test/notify.test.js` | 默认值/解析/volatile 引用断言 |
 | `test/plugin.test.js` | 改完下一张通知就生效的端到端断言 |
 | `test/client.test.js` | 控件存在、写入值、禁用条件 |
@@ -54,7 +55,7 @@
 | 位置 | 动作 |
 | --- | --- |
 | 用户可见的通知文案 | `src/notify.ts`：`NotificationText` 加字段、`NOTIFICATION_TEXT` 写 zh/en 一对，由 `notificationText(locale)` 解析；调用点用 `text.<字段>` |
-| 面板文案/提示 | `src/client.ts`：`UiCopy` 加字段、`UI_TEXT` 写中英两值；控件 label/description 同步。带槽位的行是 `{name}` 模板，由客户端的 `format` 填空，不再写成函数 |
+| 面板文案/提示 | `src/client/ui/copy.ts`：`UiCopy` 加字段、`UI_TEXT` 写中英两值；控件 label/description 同步。带槽位的行是 `{name}` 模板，由客户端的 `format` 填空，不再写成函数 |
 | 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER`、工具 description 或 `RECEIPT_TEXT`；这段文本和示例都是英文，测试按正则或整行断言关键句 |
 | 测试 | `notify.test.js` 每条用户可见通知文案两种语言各断言一次；`i18n.test.js` 测通用取词器；client 文案按语言切换断言 |
 
@@ -65,7 +66,7 @@
 ### 加一个面板控件
 
 1. 字段必须先在 `Config` 里是 `.volatile()`，否则浏览器 boot 收不到、面板 schema 也不会有它。
-2. `src/client.ts`：数字进 `SLIDERS`（field/unit/min/max/step），开关进 `NOTIFICATION_FIELDS`，文本输入参照 `feishuTarget`（`typed` 草稿 + 失焦/Enter 提交）。
+2. 数字进 `src/client/core/panel-model.ts` 的 `SLIDERS`（field/unit/min/max/step），开关进 `NOTIFICATION_FIELDS`，再改对应的 `src/client/ui/` 控件或 section 渲染器；文本输入参照 `feishuTarget`（`typed` 草稿 + 失焦/Enter 提交）。
 3. `FALLBACKS` 加兜底值；如果控件有独立可用条件，扩展 `enabled()` 或专门的 gating（参照 `connectorUsable`）。
 4. 面板会遍历 `config` 的每个字段并订阅其 `subscribe`，新字段不需要手动加订阅。
 5. 测试：`client.test.js` 的渲染/写入/禁用/冲突，`plugin.test.js` 的 Host 实时生效。
@@ -88,7 +89,7 @@
 1. `src/types.ts` 已定义 `Connector`/`DisposableConnector`；新通道实现 `send(text, target)` 与 `dispose()`。
 2. `src/connectors/<name>.ts`：发现传输、探测账号、构造 argv/请求；`record` 只写 `connector-*` 日志，绝不 reject。
 3. `src/config.ts` 加两个 volatile 字段（开关 + receiver），`src/delivery.ts` 的 `sendViaConnector` 按 `feishuSend` 的方式现读配置。
-4. `src/client.ts` 加分组和账号流门控（参考 `connectorAccounts`）；旧 DSH 缺字段/命名空间时整组禁用。
+4. `src/client/ui/sections/connectors.ts` 加分组、`src/client/core/panel.ts` 加账号流门控（参考 `connectorAccounts`）；旧 DSH 缺字段/命名空间时整组禁用。
 5. `test/connector.test.js` 加注入式测试；`plugin.test.js` 加假 `Connector` 的接线断言。
 
 ### 改包名
@@ -114,7 +115,7 @@
 ## 5. 常见坑
 
 - **`.ts` 后缀 import**：`tsconfig.json` 用 `module: NodeNext` + `rewriteRelativeImportExtensions`，源码里写 `./turn.ts` 才合法；编译后 tsc 会改写成 `.js`。别改成无后缀或 `.js`。
-- **client 半边不能运行时 import/export/JSX**：`src/client.ts` 是静态脚本，运行时 import/export 会加载失败；type-only import 允许且被擦除，构建脚本会剥掉它产生的 `export {};` 并注入通用的 `localizeText`/`resolveLocale` 运行时。组件只能 `React.createElement`。`tsconfig.client.json` 的 `types: []` 也意味着别依赖 Node 类型。
+- **构建后的 client 不能有运行时 import/export/JSX**：`src/client/` 下的源文件用 ESM 让 tsc 做类型检查，但 `scripts/build-client-bundle.mjs` 会剥掉 import/export 标记、拒绝残留并注入通用的 `localizeText`/`resolveLocale` 运行时。组件只能 `React.createElement`。`tsconfig.client.json` 的 `types: []` 也意味着别依赖 Node 类型。
 - **`process.argv[1]` 解析 schemastery**：`config.ts` 用 `createRequire(process.argv[1] ?? import.meta.url)` 去 DSH 的安装路径找 `@deepseek-ai/schemastery`；裸 Node 下没有，`Config` 是 `undefined` 是预期，不是构建错误。
 - **改了 `src/**` 忘记 build**：profile 跑的是 `dist/`；`pnpm test` 会先 build，手动验证前也要 build，否则跑的是旧产物。
 - **platform 测试依赖类型剥离**：Node 22.18 以下需要 `--experimental-strip-types`；太老的 Node 直接报语法错误。

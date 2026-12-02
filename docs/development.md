@@ -11,7 +11,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | Command | Purpose |
 | --- | --- |
 | `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/` (the Host plus a single-file client; the build injects only the generic text resolver, while `UI_TEXT` compiles with `client.ts`) |
+| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/` (the Host plus a single-file client; the build concatenates the `src/client/` modules, injects the generic text resolver and removes the intermediates) |
 | `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
 | `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 231 pass** |
 | `node --test test/` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
@@ -43,7 +43,8 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | --- | --- |
 | `src/config.ts` | Add the field to `Options`; add the default to `DEFAULTS`; for panel editability add a same-named field to `Config` and attach `.volatile()`, with a clear description |
 | Consumer module | Use `options.current().<field>` rather than a variable captured at apply time; take an `activation` snapshot only for activation semantics |
-| `src/client.ts` | Volatile and panel-exposed: numeric settings go into `SLIDERS`, boolean ones into `NOTIFICATION_FIELDS`, text ones are rendered separately; add the fallback to `FALLBACKS` and the copy to the `UI_TEXT` table in `src/client.ts` |
+| `src/client/core/panel-model.ts` | Volatile and panel-exposed: numeric settings go into `SLIDERS`, boolean ones into `NOTIFICATION_FIELDS`, text ones are rendered separately; add the fallback to `FALLBACKS` |
+| `src/client/ui/` | The control, section renderer and copy table for the new setting |
 | `test/notify.test.js` | Default value, resolution and volatile reference assertions |
 | `test/plugin.test.js` | An end-to-end assertion that the change applies to the next notification |
 | `test/client.test.js` | Control presence, value writes, disabled conditions |
@@ -54,7 +55,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | Location | Action |
 | --- | --- |
 | User-facing notification copy | `src/notify.ts`: add the field to `NotificationText`, write its `zh`/`en` pair in `NOTIFICATION_TEXT`, and let `notificationText(locale)` resolve it; call sites use `text.<field>` |
-| Panel copy and hints | `src/client.ts`: add the field to `UiCopy` and both values to `UI_TEXT`; keep the control label/description in sync. Slots are `{name}`-style templates rendered by the client's `format` helper, not functions |
+| Panel copy and hints | `src/client/ui/copy.ts`: add the field to `UiCopy` and both values to `UI_TEXT`; keep the control label/description in sync. Slots are `{name}`-style templates rendered by the client's `format` helper, not functions |
 | Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER`, the tool description or `RECEIPT_TEXT` in `src/tool.ts`; this text and its examples are English-only, and tests assert the key sentences by regex or exact line |
 | Tests | `notify.test.js` asserts every user-facing notification row in both languages; `i18n.test.js` covers the generic resolver; client copy is asserted across a language switch |
 
@@ -65,7 +66,7 @@ The bilingual rule covers only user-visible text. Config-schema descriptions, th
 ### Adding a panel control
 
 1. The field must already be `.volatile()` in `Config`; otherwise the browser boot does not receive it and the panel schema does not have it either.
-2. `src/client.ts`: numbers go into `SLIDERS` (field/unit/min/max/step), switches into `NOTIFICATION_FIELDS`, and text inputs follow `feishuTarget` (a `typed` draft plus commit on blur/Enter).
+2. `src/client/core/panel-model.ts` for `SLIDERS`/`NOTIFICATION_FIELDS`/`FALLBACKS`, then the matching `src/client/ui/` control or section renderer; text inputs follow `feishuTarget` (a `typed` draft plus commit on blur/Enter).
 3. Add the fallback value to `FALLBACKS`; if the control has its own availability condition, extend `enabled()` or add dedicated gating (see `connectorUsable`).
 4. The panel walks every field of `config` and subscribes to its `subscribe`, so a new field needs no manual subscription.
 5. Tests: rendering/writing/disabling/conflicts in `client.test.js`, and the live Host effect in `plugin.test.js`.
@@ -88,7 +89,7 @@ See section 7 of `docs/platform.md` for details.
 1. `src/types.ts` already defines `Connector`/`DisposableConnector`; a new channel implements `send(text, target)` and `dispose()`.
 2. `src/connectors/<name>.ts`: discover the transport, probe the account, build argv/requests; `record` only writes `connector-*` logs and never rejects.
 3. `src/config.ts` gets two volatile fields (the switch plus the receiver), and `sendViaConnector` in `src/delivery.ts` reads the configuration fresh the way `feishuSend` does.
-4. `src/client.ts` gets the group and the account-stream gating (see `connectorAccounts`); on an older DSH missing the field/namespace the whole group is disabled.
+4. `src/client/ui/sections/connectors.ts` gets the group and `src/client/core/panel.ts` the account-stream gating (see `connectorAccounts`); on an older DSH missing the field/namespace the whole group is disabled.
 5. `test/connector.test.js` gets injected tests; `plugin.test.js` gets wiring assertions with a fake `Connector`.
 
 ### Renaming the package
@@ -114,7 +115,7 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 ## 5. Common pitfalls
 
 - **`.ts`-suffixed imports**: `tsconfig.json` uses `module: NodeNext` + `rewriteRelativeImportExtensions`, so only `./turn.ts` in source is legal; after compilation tsc rewrites it to `.js`. Do not change it to a suffix-less or `.js` import.
-- **The client half cannot use runtime import/export/JSX**: `src/client.ts` is a static script, so a runtime import or export makes it fail to load; a type-only import is allowed and erased, and the build script strips the resulting `export {};` and injects the generic `localizeText`/`resolveLocale` runtime. Components can only use `React.createElement`, and `types: []` in `tsconfig.client.json` means do not depend on Node types.
+- **The built client cannot contain runtime import/export/JSX**: the source modules under `src/client/` use ESM so tsc can type-check them, but `scripts/build-client-bundle.mjs` strips the import/export markers, rejects any leftover, and injects the generic `localizeText`/`resolveLocale` runtime. Components can only use `React.createElement`, and `types: []` in `tsconfig.client.json` means do not depend on Node types.
 - **`process.argv[1]` resolves schemastery**: `config.ts` uses `createRequire(process.argv[1] ?? import.meta.url)` to find `@deepseek-ai/schemastery` on DSH's install path; under bare Node it is absent, so `Config` being `undefined` is expected, not a build error.
 - **Changing `src/**` without rebuilding**: a profile runs `dist/`; `pnpm test` builds first, and manual verification must build first too, or you are running the old output.
 - **Platform tests rely on type stripping**: below Node 22.18 this needs `--experimental-strip-types`; a Node that is too old fails with a syntax error outright.

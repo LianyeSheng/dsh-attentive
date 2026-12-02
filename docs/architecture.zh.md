@@ -153,13 +153,13 @@ sequenceDiagram
 
 **为什么 Host 自己 spawn，而不是走浏览器通知。** 通知必须在“用户不在看页面”时仍然送达：页面可能已关闭、在别的 workspace、或这个 profile 根本没有 Web 客户端。Host 直接调系统命令，天然覆盖这些情况，也不依赖浏览器通知权限；代价是每个平台要维护一套命令与降级逻辑（见 `docs/platform.md`）。
 
-**为什么 client 半边是单文件。** DSH 的浏览器模块加载器按包加载一个静态脚本：`window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`，工厂从模块表 `require('react')`。因此 `src/client.ts` 不能有运行时 import/export/JSX，组件用 `React.createElement` 搭。共享类型的 type-only import 在编译时被擦除；构建脚本只注入通用的 `localizeText`/`resolveLocale` 运行时并剥掉模块标记，所以面板文案留在 `client.ts`，`dist/client.js` 仍是 classic script。`tsconfig.client.json` 单独编译，`dist/client.js` 就是发布物本身，不需要额外打包器或运行时依赖。
+**为什么 client 半边发布成单文件。** DSH 的浏览器模块加载器按包加载一个静态脚本：`window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`，工厂从模块表 `require('react')`。源码拆成 `src/client/core/*`（store 与工具）和 `src/client/ui/*`（文案与组件）；`tsconfig.client.json` 按 ESM 做类型检查，`scripts/build-client-bundle.mjs` 拼接编译后的模块、剥掉 ESM 标记、注入通用取词器，写出单个 `dist/client.js`。最终文件没有运行时 import/export 或 JSX，组件用 `React.createElement` 搭；不需要额外打包器或运行时依赖。
 
 **为什么 `dist/` 不入库。** 它只是构建产物，提交它会带来合并冲突和“源码与产物不同步”的假象；`prepack`/`prepublishOnly` 在发布前重建，npm 包自带 `dist/`。从仓库软链安装的 profile 必须先 `pnpm run build`，否则找不到 `dist/index.js`。
 
 **为什么回合末才发。** 回合结束才有最终结果和最后一条助手文本，`notify` 工具因此把消息排队而不是立刻弹：不打断模型工作，也不在用户还看着页面时抢注意力；同一回合只有一次自动兜底，队列里也只有一个决定（后写覆盖先写）。审批/提问是唯一的中途例外，因为那时用户必须行动；它消费队列并打标，避免回合末重复。
 
-**为什么通知文案在代码里而不是 locale 文件。** Host 和浏览器两个半边运行在不同进程，没有共享的 locale 运行时；`locale/*.json` 只供 DSH 插件列表显示标题/描述，所以写文案的模块各自持有双语表：通知文案在 `notify.ts`，面板文案在 `client.ts`。`src/i18n.types.d.ts` 只定义词汇（`Locale`、`Localized`、`LocalizedText`）；`src/i18n.ts` 只负责把一张表落成一种语言（`localizeText`）和决定语言。页面运行时不能 import Host 模块，所以 `scripts/build-client-copy.mjs` 把通用取词器复制进 `dist/client.js`；面板自己的 `UI_TEXT` 随它一起编译。只有用户可见文本是双语的；config schema 的 description、工具的 description 与参数、guidance 提示和内部错误日志按设计保持英文，供开发者和模型阅读。
+**为什么通知文案在代码里而不是 locale 文件。** Host 和浏览器两个半边运行在不同进程，没有共享的 locale 运行时；`locale/*.json` 只供 DSH 插件列表显示标题/描述，所以写文案的模块各自持有双语表：通知文案在 `notify.ts`，面板文案在 `src/client/ui/copy.ts`。`src/i18n.types.d.ts` 只定义词汇（`Locale`、`Localized`、`LocalizedText`）；`src/i18n.ts` 只负责把一张表落成一种语言（`localizeText`）和决定语言。页面运行时不能 import Host 模块，所以 `scripts/build-client-bundle.mjs` 拼接拆分后的客户端模块并注入通用取词器；面板自己的 `UI_TEXT` 随客户端模块编译。只有用户可见文本是双语的；config schema 的 description、工具的 description 与参数、guidance 提示和内部错误日志按设计保持英文，供开发者和模型阅读。
 
 ## 9. 连接器通道（飞书）
 

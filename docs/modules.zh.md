@@ -168,7 +168,7 @@
 
 ## `i18n.types.d.ts`、`i18n.ts` 与 `language.ts`
 
-- **职责**：`i18n.types.d.ts` 只定义词汇：`Locale`、`Localized<Value>`（一个值的中英两份）、`LocalizedText<Text>`（每个字段都是 `Localized` 的文本定义）。`i18n.ts` 只负责把 `LocalizedText` 表落成一种语言（`localizeText`）和决定语言（`normalizeLocale`、`resolveLocale`），不持有任何文案。`language.ts` 探测 DSH 存的语言偏好并返回 `{locale, source}`。具体文案归使用它的模块：`notify.ts` 声明 `NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT` 和 `notificationText(locale)`；`client.ts` 声明 `UiCopy`、`LocalizedText<UiCopy>`、`UI_TEXT` 和 `uiText(locale)`。
+- **职责**：`i18n.types.d.ts` 只定义词汇：`Locale`、`Localized<Value>`（一个值的中英两份）、`LocalizedText<Text>`（每个字段都是 `Localized` 的文本定义）。`i18n.ts` 只负责把 `LocalizedText` 表落成一种语言（`localizeText`）和决定语言（`normalizeLocale`、`resolveLocale`），不持有任何文案。`language.ts` 探测 DSH 存的语言偏好并返回 `{locale, source}`。具体文案归使用它的模块：`notify.ts` 声明 `NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT` 和 `notificationText(locale)`；`src/client/ui/copy.ts` 声明 `UiCopy`、`LocalizedText<UiCopy>`、`UI_TEXT` 和 `uiText(locale)`。
 - **对外接口**：`Locale`、`Localized<Value>`、`LocalizedText<Text>`、`localizeText(text, locale)`、`normalizeLocale(value)`、`resolveLocale(signals)`、`LocaleSignals`；`readLocalePreference(ctx)`、`resolveLanguage(ctx, options)`、`LocaleReading`、`ResolvedLanguage`；`NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT`、`notificationText(locale)`。
 - **关键不变式**：
   - 只产出 `zh`/`en`；`normalizeLocale` 只把主标签 `zh` 认成中文，`zh-CN/zh_Hant/ZH` 都是中文，其它（含 `ja`、缺失）都是英文。
@@ -176,7 +176,7 @@
   - 偏好探测顺序：`clientModules.graph().entries` 中 id 匹配 `/(?:^|-)locale$/` 的行的 `config.preference`；否则 `settings.describe()` 中 `ns === 'locale'` 的 `value.preference`；否则 none。`readLocalePreference` 不缓存，`resolveLanguage` 通过 `storedPreference` 缓存 1 秒（按 `ctx` 身份）。
   - `resolveLanguage` 每次调用重新决定 locale，所以面板改 `language` 后下一张通知就变；只有偏好读取被缓存。
   - `localizeText` 遍历表里的每个字段：字符串保持字符串，格式化函数保持函数。`LocalizedText<Text>` 让缺 `zh` 或缺 `en` 变成编译错误，取词函数也不会凭空造键。
-  - 面板文案不再注入：`client.ts` 自己持有 `UI_TEXT`；`scripts/build-client-copy.mjs` 在两次 tsc 之后只把通用的 `localizeText`/`resolveLocale` 运行时复制进 `dist/client.js`，剥掉 tsc 因 type-only import 而追加的 `export {};`，并拒绝任何残留的顶层 import/export。`pnpm run build` 就是两次 tsc 加这个脚本。
+  - 面板文案不再注入：`src/client/ui/copy.ts` 自己持有 `UI_TEXT`；`scripts/build-client-bundle.mjs` 在两次 tsc 之后拼接客户端模块，剥掉它们的 ESM import/export，只把通用的 `localizeText`/`resolveLocale` 运行时注入 `dist/client.js`，并拒绝任何残留的顶层 import/export 或重复声明。`pnpm run build` 就是两次 tsc 加这个脚本。
   - 只有用户可见文本是双语的：通知正文、面板文案、飞书文案、locale 元数据和 README/docs。config schema 的 description、`notify` 工具的 description、参数 description 与回执、guidance/reminder 提示，以及 platform/connector 内部错误日志保持英文，因为读它们的是开发者或模型，不是最终用户。
   - 偏好探测的完整顺序：
 
@@ -286,6 +286,6 @@
 
 ## 半边指针
 
-`src/client.ts` 是浏览器半边的全部实现（presence store + 四组详情页面板 + settings 写入 + 连接器账号门控）；它只从 `i18n.types.d.ts` import 共享类型，自己持有面板文案，构建时只从 `i18n.ts` 注入通用取词器，其单文件约束、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与四组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
 
 下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。

@@ -2,13 +2,14 @@
 
 [English](/docs/client.md) | 中文
 
-这份文件回答：`src/client.ts` 为什么始终保持为不能运行时 import/export 的静态脚本、共享类型与构建注入的通用取词器怎样维持这一点、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
+这份文件回答：浏览器半边的源码怎样拆成 `src/client/core/` 与 `src/client/ui/`、构建怎样把它们拼成单个 `dist/client.js` 静态脚本、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
 
-## 1. 单文件约束与加载形状
+## 1. 源码布局与单文件构建
 
 `package.json` 声明 `dsh.client = { platform: 'web', immediately: true }`，`exports['./client']` 指向 `dist/client.js`。这个文件由浏览器模块加载器当静态脚本加载，约定是：
 
-- **不能有运行时 import/export，不能有 JSX**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 单独编译，产物就是最终脚本；没有打包器、没有运行时依赖。唯一的 import 是 type-only（`import type { Locale, LocalizedText } from './i18n.types.js'`），tsc 会擦除它，它带来的 `Window` 扩写写成 `declare global`。TypeScript 仍会因为这个 import 把文件当作模块并在末尾追加 `export {};`，所以 `scripts/build-client-copy.mjs` 剥掉这个标记，把 `dist/i18n.js` 里的通用 `localizeText`/`resolveLocale` 运行时注入 `dist/client.js` 顶部，并拒绝任何残留的顶层 import/export；`pnpm run build` 就是两次 tsc 加这个脚本。面板自己的 `UI_TEXT` 表留在 `client.ts`，随它一起编译。
+- **源码拆分，构建产出单文件**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 和 `strict: true` 编译 `src/client.ts` 与 `src/client/**/*.ts`；`tsconfig.json` 排除 `src/client/**`，Host 构建看不到这些模块。`scripts/build-client-bundle.mjs` 按依赖顺序拼接编译后的模块，剥掉顶层 `import`/`export`（type-only import 已被 tsc 擦除），把 `dist/i18n.js` 的通用 `localizeText`/`resolveLocale` 运行时注入顶部，写出唯一的 `dist/client.js`，并删除中间目录 `dist/client/`。构建会拒绝任何残留的顶层 import/export 或重复顶层声明，所以最终文件仍是没有运行时 import/export、没有 JSX 的 classic script。`pnpm run build` 就是两次 tsc 加这个脚本。
+- **源码布局**。`src/client.ts` 是入口（`window.__ModuleLoader__.load`、`apply`、心跳监听、面板订阅和 slot 注册）；`src/client/core/` 放 `constants`、`types`、`helpers`、`connectors`、`presence`、`panel-model`（快照、滑杆、兜底值和单位换算）和 `panel`（设置 store 与连接器账号流）；`src/client/ui/` 放 `copy`、`styles`、`controls`（共享行、开关与滑杆）、`section`（编排器）和 `sections/{settings,connectors,notifications,developer}`。`Window` 扩写在 `core/types.ts`。
 - 模块体执行时立刻调用 `window.__ModuleLoader__.load`：
 
 ```js
@@ -23,10 +24,10 @@ window.__ModuleLoader__.load({
 ```
 
 - `id` 是包名（`PACKAGE = 'dsh-attentive'`），也是模块表里的条目名；`factory(require)` 只向模块表要 `react`，组件全部用 `React.createElement` 构造。
-- 返回的对象有三个成员：`inject`、`apply(ctx, config?)` 和给测试用的 `internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText }`。静态模块没有 export，`internals` 是单测触达纯函数的唯一入口；这里的 `UI_TEXT` 是 `client.ts` 自己持有的面板表。
+- 返回的对象有三个成员：`inject`、`apply(ctx, config?)` 和给测试用的 `internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText }`。静态模块没有 export，`internals` 是单测触达纯函数的唯一入口；这里的 `UI_TEXT` 是 `src/client/ui/copy.ts` 持有的面板表。
 - `inject` 是 `['remote', 'remote.sessionStatus', 'sessions', 'slots', 'locale']`。`remote.settings` **不在这里**：它是可选依赖，经 `ctx.get('remote.settings')` 或 `ctx.remote.settings` 探测，缺失只让面板禁用，心跳照常。
 - `config` 是 DSH 同步过来的浏览器配置：一个 Proxy，每个顶层 **volatile** 字段按需返回 `SyncedConfigRef`（有 `get`/`getSnapshot`/`subscribe`），Host 推送新值时原地更新并通知订阅者。非 volatile 字段不会出现在这里。
-- 整个模块在页面加载时求值一次；测试必须先安装 `window`/`document`，再动态 import `dist/client.js`。
+- 整个 bundle 在页面加载时求值一次；测试必须先安装 `window`/`document`，再动态 import `dist/client.js`。
 
 ## 2. presence store 的契约
 
@@ -190,9 +191,9 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 - **旧 Host 没有这两个字段**：schema 缺 `feishuSend`/`feishuTarget` 时整组标为 `unsupported`（“当前版本不支持”），不会尝试写入不存在的字段。
 - **订阅泄漏**：两个 `ctx.effect` 分别清理计时器/监听器和 config/locale 订阅；组件卸载后 fake React 的订阅表必须为空。
 - **加载失败**：模块体在加载时调用 `window.__ModuleLoader__`，没有 `window` 会在 import 阶段抛错；`factory` 从 `require('react')` 拿不到 React 会在激活阶段抛错。这两者都是环境问题，不是运行时降级点。
-- **已知限制**：面板文案（`UI_TEXT`）和它的 `UiCopy` 形状都在 `src/client.ts`；这张表随 `dist/client.js` 一起编译，不来自 `locale/*.json`，所以改文案要改 `src/client.ts` 里的 `zh`/`en` 一对并重新构建。构建只从 Host 注入通用的 `localizeText`/`resolveLocale` 运行时。带槽位的行是 `{name}`/`{seconds}` 模板，由客户端自己的 `format` 填空，不再是函数。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
+- **已知限制**：面板文案（`UI_TEXT`）和它的 `UiCopy` 形状都在 `src/client/ui/copy.ts`；这张表随 `dist/client.js` 一起编译，不来自 `locale/*.json`，所以改文案要改 `src/client/ui/copy.ts` 里的 `zh`/`en` 一对并重新构建。构建只从 Host 注入通用的 `localizeText`/`resolveLocale` 运行时。带槽位的行是 `{name}`/`{seconds}` 模板，由客户端自己的 `format` 填空，不再是函数。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
 
-测试集中在 `test/client.test.js`（42 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
+测试集中在 `test/client.test.js`（44 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
 
 | 测试组 | 固定的行为 |
 | --- | --- |

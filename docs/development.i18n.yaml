@@ -9,8 +9,8 @@
   en: b864cbd3022aca86
   zh: 81b7977b10a18fa9
 /development-workflow/1-environment-and-commands:
-  en: 2df2af6f2d1ab2ca
-  zh: e5d9f3de471a9bf4
+  en: f1c09ae587154947
+  zh: 1fdf264d1a9f79f5
 /development-workflow/2-test-strategy:
   en: bb29c0e3a7779e0f
   zh: 043dffa999f2b434
@@ -18,20 +18,20 @@
   en: 1887fff065992054
   zh: 5e54943a386b1d08
 /development-workflow/3-steps-for-adding-things/adding-a-configuration-option:
-  en: 7e6ba07a199395d7
-  zh: 0e66879aeac9224c
+  en: 1423842d7ad7302e
+  zh: 9ec27667e00029ef
 /development-workflow/3-steps-for-adding-things/adding-a-piece-of-copy:
-  en: 6aeed661efffe21b
-  zh: b13696ecd6c28fc6
+  en: 0f7354e4c0fd779f
+  zh: a636d4ac2f4a9533
 /development-workflow/3-steps-for-adding-things/adding-a-panel-control:
-  en: 29323bdf3e47c7b5
-  zh: a27f6c8ed1b45fe0
+  en: e5444ca0c3e46a08
+  zh: b0147ca822670b12
 /development-workflow/3-steps-for-adding-things/adding-a-desktop-backend:
   en: 2412e7497b5b0567
   zh: f36dd91e5a9f4fe8
 /development-workflow/3-steps-for-adding-things/adding-a-connector-channel-following-feishu:
-  en: 25d12acabbc5acd2
-  zh: 78c00077f0adf041
+  en: 0d82b0e3f95a97f7
+  zh: 203caf7cf74590b8
 /development-workflow/3-steps-for-adding-things/renaming-the-package:
   en: 640ebe9e00be04e9
   zh: a10350a96d6c06af
@@ -39,5 +39,5 @@
   en: ba4416a87dcf4624
   zh: c86e6186aa4c4f63
 /development-workflow/5-common-pitfalls:
-  en: 979337948f6104db
-  zh: 1e86e840464cfd2e
+  en: 4abee1c9350fef1e
+  zh: dbc9588ea03309bf
