@@ -49,7 +49,7 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 把下面的文本发送给 DSH：
 
-> 请把 dsh-attentive 装进当前 profile：从 npm 安装 `dsh-attentive`，装好后重启 DSH 并刷新页面。如果所在地区访问 npm 官方源较慢或无法直连，先配置当地镜像（例如 `https://registry.npmmirror.com`）。
+> 请把 dsh-attentive 装进当前 profile：从 npm 安装 `dsh-attentive`，装好后请提醒用户刷新页面。如果所在地区访问 npm 官方源较慢或无法直连，先配置当地镜像（例如 `https://registry.npmmirror.com`）。
 
 ### 用 dsh 指令安装
 
