@@ -1,6 +1,6 @@
 {
   "name": "dsh-attentive",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Presence-aware desktop notifications for DeepSeek Harness: one popup per turn, silence while you watch, and failures or blocked turns always speak. Linux / macOS / Windows.",
   "type": "module",
   "repository": {
