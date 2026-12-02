@@ -13,7 +13,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/` (the Host plus a single-file client; the build injects only the generic text resolver, while `UI_TEXT` compiles with `client.ts`) |
 | `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
-| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 225 pass** |
+| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 231 pass** |
 | `node --test test/` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
 | `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
 | `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |
@@ -24,8 +24,8 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 
 | File | Cases | What it tests | How DSH / the desktop is faked |
 | --- | --- | --- | --- |
-| `plugin.test.js` | 71 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); a real spawn of `true` as the notifier/player; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
-| `client.test.js` | 42 | The heartbeat store, the per-second mark, the four panel groups, settings writes, connector gating, teardown | Fake `window`/`document`/`__ModuleLoader__`; fake `Date.now`/`setInterval`; a fake React render tree; three `settings` modes; a fake `connectorAccounts` stream |
+| `plugin.test.js` | 75 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); a real spawn of `true` as the notifier/player; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
+| `client.test.js` | 44 | The heartbeat store, the per-second mark, the four panel groups, settings writes, connector gating, teardown | Fake `window`/`document`/`__ModuleLoader__`; fake `Date.now`/`setInterval`; a fake React render tree; three `settings` modes; a fake `connectorAccounts` stream |
 | `platform.test.js` | 39 | Pure macOS/Windows argv and script construction, real spawn paths, DND, dispose | `mkdtempSync` writes a `/bin/sh` fake executable; `createDarwinBackend({ osascript, defaults, afplay })` points at it; never touches the real desktop |
 | `connector.test.js` | 24 | Feishu CLI discovery, `auth status` parsing, argv, text truncation, probe caching/concurrency, send failures, dispose | Injects `run`/`resolveCli`/`cli`; fakes an `@larksuite/cli` package and a fake CLI in a temporary directory |
 | `i18n.test.js` | 16 | Language normalization, precedence, `localizeText`, preference probe order, the 1-second cache | Fake `clientModules`/`settings` objects; DSH is not needed |
@@ -104,6 +104,7 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 
 ## 4. Release
 
+- **The release sequence is PR → merge → npm publish**: open the pull request, merge it formally into `main`, then publish the merged version with `pnpm publish`. Do not publish from an unmerged branch; when the version in `package.json` is already on the registry, bump it in the pull request, and verify the published version (`npm view dsh-attentive@<version> version`) before considering the release done.
 - **`dist/` is not in git**: build output ships only with the npm package. A profile installed by symlink from this repository must run `pnpm run build` first; both `prepack` and `prepublishOnly` rebuild before packing/publishing.
 - `pnpm pack --dry-run --json` currently reports **85 files**: 42 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, the copied `i18n.types.d.ts`, `platform/*`, `connectors/*`) plus 43 non-dist files (`LICENSE`, `package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, 2 `tools/*.py`). The number changes when a source file or a document is added, so re-check it before releasing.
 - Publish with `pnpm publish` (run `pnpm login` first the first time); to look at the artifact first, use `pnpm pack --pack-destination /tmp`.

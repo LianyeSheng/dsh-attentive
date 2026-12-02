@@ -13,7 +13,7 @@
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/`（Host + 单文件 client；构建只注入通用取词器，`UI_TEXT` 随 `client.ts` 编译） |
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
-| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **225 项全过** |
+| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **231 项全过** |
 | `node --test test/` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
 | `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
@@ -24,8 +24,8 @@
 
 | 文件 | 项数 | 测什么 | 怎样伪造 DSH / 桌面 |
 | --- | --- | --- | --- |
-| `plugin.test.js` | 71 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
-| `client.test.js` | 42 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
+| `plugin.test.js` | 75 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
+| `client.test.js` | 44 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
 | `platform.test.js` | 39 | macOS/Windows 纯 argv/脚本构造、真实 spawn 路径、DND、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript, defaults, afplay })` 指过去；不碰真实桌面 |
 | `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
 | `notify.test.js` | 33 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、DND 输出、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
@@ -104,6 +104,7 @@
 
 ## 4. 发布
 
+- **发布顺序是 PR → 合并 → npm 发布**：先发起 pull request，正式合并进 `main`，再用 `pnpm publish` 发布合并后的版本。不要从未合并的分支发布；如果 `package.json` 里的版本已在 registry 上，就在 PR 里先升版本，并在发布后用 `npm view dsh-attentive@<version> version` 核验，才算发布完成。
 - **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
 - `pnpm pack --dry-run --json` 当前是 **85 个文件**：`dist/` 42 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
 - 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
