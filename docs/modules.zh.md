@@ -74,7 +74,7 @@
   - `slot(value, fallback)`：lead 的槽位先 `plainText(oneLine())`，空串用默认；审批 cue 固定 `attention`，与 lead 的 `level` 无关。
   - 审批的 reason 按当前语言取：`locale === 'zh'` 用 `displayReason.zh ?? .en ?? reason`，否则 `en ?? zh ?? reason`；正文用 `text.approval({tool, reason}) || text.approvalFallback`。提问取第一条 `questions[0].question`，空则 `questionFallback`。
 - **`endTurn` 的决策顺序**（与代码一致，与文件头注释的概述顺序不同）：
-  1. `active = options.current()`、`resolveText`、`elapsedMs`（`startedAt === 0` → `Infinity`）、`snapshot`。
+  1. `active = options.current()`、`resolveLanguage` + `notificationText(locale)`、`elapsedMs`（`startedAt === 0` → `Infinity`）、`snapshot`。
   2. 取 `queued = takePending(key)`、`announced = announcedAt.get(key)` 并删除标记；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail/startedAt`。
   3. `plan = planNotification(...)`（结果开关不满足时为 `null`）。
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`，返回。
@@ -126,7 +126,7 @@
 
 - **职责**：注册 `notify` 工具；把成员的该工具摘除并加 guard；向 lead 注入常驻调用策略与“本回合还没决定”的提醒。
 - **对外接口**：
-  - `NOTIFY_GUIDANCE`、`DECISION_REMINDER`（字符串常量）。
+  - `NOTIFY_GUIDANCE`、`DECISION_REMINDER`（英文字符串常量，示例也是英文）。
   - `registerNotifyTool(ctx, options, turns)`、`registerMemberMasks(ctx, options, record)`、`registerGuidance(ctx, options, turns)`。
   - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`、`ToolDefinition`。
 - **关键不变式**：
@@ -141,7 +141,7 @@
 | `sound` | boolean | 只有显式 `false` 静音；默认 `true` |
 
   - 入队键是 `exec.agent.id`，不是 session id；没有 `exec.agent` 时照样返回工具结果但不入队（测试里通过 `{ agent: { id: 's1' } }` 入队）。
-  - 工具的 `render` 用注册时捕获的 `options` 调 `resolveText`。因为 `language` 是 volatile，这里有一个已知例外：详情页改语言后，弹窗和面板立刻变，但工具在 transcript 里的回执要等插件重载。
+  - 工具的 `render` 用注册时捕获的 `options` 调 `resolveLanguage`，再 `notificationText(locale)`。因为 `language` 是 volatile，这里有一个已知例外：详情页改语言后，弹窗和面板立刻变，但工具在 transcript 里的回执要等插件重载。
   - 成员摘除仅在 `leadOnly` 为真时启用：`agent/created`（`{ global: true }`）对 `origin === 'subagent'` 的 agent 调 `agent.ctx.tools.restrict({ deny: ['notify'] })`；`agent/disposed` 释放对应的 disposer；激活时已存在的成员立即补摘；`ctx.tools.guard` 拒绝成员对 `notify` 的残留调用，错误码 `NOTIFY_LEAD_ONLY`。
   - 指导语只在 `guidance && tool` 时注册（任一项为 false 都没有）：`systemPrompt.section` 的 `order` 是 3200，`systemPrompt.context` 的 `order` 是 130；两者对 `origin === 'subagent'` 的 Session 返回空串。提醒在 `hasPending(session.id) || wasAnnounced(session.id)` 时返回空串。
 - **失败模式**：`agent.ctx` 缺失导致 `restrict` 抛错 → 记 `tool-hide-failed`，不影响激活；guard 只在工具也开启时注册；工具关闭时指导语一并消失（这是代码行为，与“guidance 独立”的直觉相反）。
@@ -150,8 +150,9 @@
 ## `notify.ts`
 
 - **职责**：把 `turn/end` 的 reason 变成一个默认通知计划；实现“标题 + 正文”两槽合成；定义 `LEVELS` 与 `FALLBACK_TITLE`。
-- **对外接口**：`planNotification(reason, snapshot, options, text): NotificationPlan | null`、`composeNotification(planned, override, cue): ComposedNotification`、`LEVELS`、`FALLBACK_TITLE`。
+- **对外接口**：`planNotification(reason, snapshot, options, text): NotificationPlan | null`、`composeNotification(planned, override, cue): ComposedNotification`、`LEVELS`、`FALLBACK_TITLE`、`NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT`、`notificationText(locale)`。
 - **关键不变式**：
+  - 通知文案归这个模块：`NotificationText` 是解析后的形状（字符串与格式化函数），`LocalizedNotificationText = LocalizedText<NotificationText>` 是双语表，`notificationText(locale)` 返回解析后的形状。别的模块不再持有这些句子。
   - `completed` → `notifyOnCompleted`；标题 `titleCompleted` 或 Session 标题；正文最后助手文本；cue `completed`。
   - `error` → `notifyOnError`；标题 `titleError`；正文 `clean(reason.error.message ?? snapshot.detail) || text.errorFallback`；cue `error`。
   - `blocked`/`max-tokens` → `notifyOnAttention`；标题 `titleAttention`；正文固定 `text.blocked`/`text.maxTokens`；cue `attention`。
@@ -164,15 +165,18 @@
 - **失败模式**：未知 cue 不会被当成错误：`iconFor` 回退到完成图标，`cueFor` 返回空串所以不播放；`composeNotification(null, {}, null)` 得到 `{title:'DSH', body:'', sound:null}`。兜底分支不会走到这里（步骤 8 已排除 `plan === null`），但 queued 分支可能：`autoOutcome` 且结果开关关闭时 `plan` 为 `null`，标题/正文仍可由 lead 的槽位或 `FALLBACK_TITLE` 组成。
 - **被测在哪**：`test/notify.test.js` 的计划/双语/槽位/长度/资产/`LEVELS` 用例；`test/plugin.test.js` 的端到端文案断言。
 
-## `i18n.ts` 与 `language.ts`
+## `i18n.types.d.ts`、`i18n.ts` 与 `language.ts`
 
-- **职责**：`i18n.ts` 存双语常量、语言标签归一化和优先级；`language.ts` 探测 DSH 存的语言偏好并产出当前通知应使用的 `{locale, text, source}`。
-- **对外接口**：`Locale`、`Localized<T>`、`pick`、`normalizeLocale`、`resolveLocale(signals)`、`TEXT`、`textFor(locale)`；`readLocalePreference(ctx)`、`resolveText(ctx, options)`、`LocaleReading`、`ResolvedText`。
+- **职责**：`i18n.types.d.ts` 只定义词汇：`Locale`、`Localized<Value>`（一个值的中英两份）、`LocalizedText<Text>`（每个字段都是 `Localized` 的文本定义）。`i18n.ts` 只负责把 `LocalizedText` 表落成一种语言（`localizeText`）和决定语言（`normalizeLocale`、`resolveLocale`），不持有任何文案。`language.ts` 探测 DSH 存的语言偏好并返回 `{locale, source}`。具体文案归使用它的模块：`notify.ts` 声明 `NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT` 和 `notificationText(locale)`；`client.ts` 声明 `UiCopy`、`LocalizedText<UiCopy>`、`UI_TEXT` 和 `uiText(locale)`。
+- **对外接口**：`Locale`、`Localized<Value>`、`LocalizedText<Text>`、`localizeText(text, locale)`、`normalizeLocale(value)`、`resolveLocale(signals)`、`LocaleSignals`；`readLocalePreference(ctx)`、`resolveLanguage(ctx, options)`、`LocaleReading`、`ResolvedLanguage`；`NotificationText`、`LocalizedNotificationText`、`NOTIFICATION_TEXT`、`notificationText(locale)`。
 - **关键不变式**：
   - 只产出 `zh`/`en`；`normalizeLocale` 只把主标签 `zh` 认成中文，`zh-CN/zh_Hant/ZH` 都是中文，其它（含 `ja`、缺失）都是英文。
   - `resolveLocale` 顺序：`override` 为 `zh`/`en` → DSH 偏好（`preference` 非空）→ `LC_ALL`/`LC_MESSAGES`/`LANG` → 英文。
-  - 偏好探测顺序：`clientModules.graph().entries` 中 id 匹配 `/(?:^|-)locale$/` 的行的 `config.preference`；否则 `settings.describe()` 中 `ns === 'locale'` 的 `value.preference`；否则 none。`readLocalePreference` 不缓存，`resolveText` 通过 `storedPreference` 缓存 1 秒（按 `ctx` 身份）。
-  - `resolveText` 每次调用重新决定 locale，所以面板改 `language` 后下一张通知就变；只有偏好读取被缓存。
+  - 偏好探测顺序：`clientModules.graph().entries` 中 id 匹配 `/(?:^|-)locale$/` 的行的 `config.preference`；否则 `settings.describe()` 中 `ns === 'locale'` 的 `value.preference`；否则 none。`readLocalePreference` 不缓存，`resolveLanguage` 通过 `storedPreference` 缓存 1 秒（按 `ctx` 身份）。
+  - `resolveLanguage` 每次调用重新决定 locale，所以面板改 `language` 后下一张通知就变；只有偏好读取被缓存。
+  - `localizeText` 遍历表里的每个字段：字符串保持字符串，格式化函数保持函数。`LocalizedText<Text>` 让缺 `zh` 或缺 `en` 变成编译错误，取词函数也不会凭空造键。
+  - 面板文案不再注入：`client.ts` 自己持有 `UI_TEXT`；`scripts/build-client-copy.mjs` 在两次 tsc 之后只把通用的 `localizeText`/`resolveLocale` 运行时复制进 `dist/client.js`，剥掉 tsc 因 type-only import 而追加的 `export {};`，并拒绝任何残留的顶层 import/export。`pnpm run build` 就是两次 tsc 加这个脚本。
+  - 只有用户可见文本是双语的：通知正文、面板文案、飞书文案、locale 元数据和 README/docs。config schema 的 description、`notify` 工具的 description 与参数 description、guidance/reminder 提示，以及 platform/connector 内部错误日志保持英文，因为读它们的是开发者或模型，不是最终用户。
   - 偏好探测的完整顺序：
 
 | 顺序 | 探针 | 成功条件 | `source` |
@@ -182,8 +186,8 @@
 | 2 | `settings.describe()` | 存在 `ns === 'locale'` 且 `value.preference` 非空 | `settings` |
 | 3 | `process.env` | `LC_ALL` → `LC_MESSAGES` → `LANG` 第一个非空 | `none` |
 | 4 | 兜底 | 英文 | `none` |
-- **失败模式**：graph/settings 缺失、形状不对、`describe()` 抛错都当作“这一步没有答案”，继续下一步；所有探测失败时用环境变量，再不行用英文；`TEXT` 的每条都有中英两份，`textFor` 不会缺键。
-- **被测在哪**：`test/i18n.test.js`（19 项：归一化、优先级、copy 完整性、探测顺序、缓存）；`test/plugin.test.js` 的语言切换与 `auto` 跟随；`test/notify.test.js` 的双语文案。
+- **失败模式**：graph/settings 缺失、形状不对、`describe()` 抛错都当作“这一步没有答案”，继续下一步；所有探测失败时用环境变量，再不行用英文。`LocalizedText` 表的必填行都有中英两份，缺字段是编译错误，而不是少一条弹窗。
+- **被测在哪**：`test/i18n.test.js`（归一化、优先级、`localizeText`、探测顺序、缓存）；`test/notify.test.js` 的文案完整性与中英措辞；`test/plugin.test.js` 的语言切换与 `auto` 跟随；`test/client.test.js` 的面板文案随语言切换。
 
 ## `cues.ts` 与 `icons.ts`
 
@@ -281,6 +285,6 @@
 
 ## 半边指针
 
-`src/client.ts` 是浏览器半边的全部实现（presence store + 四组详情页面板 + settings 写入 + 连接器账号门控），其单文件约束、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` 是浏览器半边的全部实现（presence store + 四组详情页面板 + settings 写入 + 连接器账号门控）；它只从 `i18n.types.d.ts` import 共享类型，自己持有面板文案，构建时只从 `i18n.ts` 注入通用取词器，其单文件约束、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
 
 下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。

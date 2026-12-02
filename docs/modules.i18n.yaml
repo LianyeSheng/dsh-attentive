@@ -15,8 +15,8 @@
   en: 9d24a98290974408
   zh: b2c2040029f9bc0e
 /module-technical-design/turn-ts:
-  en: 85d3f425ae8a3ffe
-  zh: 46632055fa1ba175
+  en: d329586bac3962f7
+  zh: c4ee9c3e3a1abf3b
 /module-technical-design/delivery-ts:
   en: 6da7ae91d4f7b62e
   zh: e362a478d6e19e54
@@ -24,14 +24,14 @@
   en: f9f6dad58a4c3106
   zh: 390943e6611ef799
 /module-technical-design/tool-ts:
-  en: fd409025073844a5
-  zh: f8f637e55989d801
+  en: c5d04251bd02470b
+  zh: 6e0113b10c15475c
 /module-technical-design/notify-ts:
-  en: ce4cea2393b67a52
-  zh: 0717e68caed8006c
-/module-technical-design/i18n-ts-and-language-ts:
-  en: 31e828dd8104c5f1
-  zh: 30c2978682d9d3d0
+  en: bf0fdf654ae043a8
+  zh: e0a3098ed53bdfd6
+/module-technical-design/i18n-types-d-ts-i18n-ts-and-language-ts:
+  en: 9cd3cd3269a46394
+  zh: bd1dd53197bce9f3
 /module-technical-design/cues-ts-and-icons-ts:
   en: b5841dcca5bf17fb
   zh: 442ddea6d72ef27b
@@ -51,5 +51,5 @@
   en: be9a756ddabb1eb0
   zh: ce263b6990b5c7f1
 /module-technical-design/pointers-to-the-other-halves:
-  en: 8b5de4d0fe42fff0
-  zh: 8a16fb1fc98a80f9
+  en: da38d5a4329f0a03
+  zh: 05cf4e255ad14561

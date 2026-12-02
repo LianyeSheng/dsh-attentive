@@ -1,34 +1,40 @@
 /**
- * Bilingual values and the language this activation speaks.
+ * Bilingual text mechanics: resolve a bilingual table to one language, and
+ * decide which language this activation speaks.
  *
- * Everything the plugin says on its own — the fallback bodies, the tool result
- * line, the attention reasons — lives in {@link TEXT} as a pair of languages
- * instead of one hard-coded string. A Chinese GUI gets the Chinese value;
- * every other language gets English.
+ * Concrete copy does not live here. A module that owns text defines its shape
+ * and its `LocalizedText` table (for example `notify.ts` and `client.ts`); this
+ * module only knows how to pick a language and how to walk a table.
  *
- * The active language is decided once per activation by {@link resolveLocale}:
- * the plugin's own `language` setting wins, then DSH's stored
- * `locale.preference`, then the process environment, and English last.
+ * The active language is decided once per call by {@link resolveLocale}: the
+ * plugin's own `language` setting wins, then DSH's stored `locale.preference`,
+ * then the process environment, and English last.
  */
 
-/** The two languages this plugin ships text in. */
-export type Locale = 'zh' | 'en'
+import type { Locale, Localized, LocalizedText } from './i18n.types.js'
+
+export type { Locale, Localized, LocalizedText } from './i18n.types.js'
 
 /**
- * One value in both languages.
+ * Resolve a bilingual table to one language.
  *
- * The parameter is generic so a table may hold text (`Localized`) or a
- * formatter that needs runtime data (`Localized<(parts) => string>`) and still
- * be picked with the same call.
+ * String rows stay strings; formatter rows stay functions, so a caller can use
+ * the result exactly as it would use a plain text definition.
+ *
+ * @param text - the bilingual table.
+ * @param locale - the language to resolve.
+ * @returns one copy per row, in `locale`.
  */
-export interface Localized<T = string> {
-  zh: T
-  en: T
-}
-
-/** Read one bilingual value in a language. */
-export function pick<T>(text: Localized<T>, locale: Locale): T {
-  return locale === 'zh' ? text.zh : text.en
+export function localizeText<Text extends object>(
+  text: LocalizedText<Text>,
+  locale: Locale,
+): Text {
+  const localized: Record<string, unknown> = {}
+  for (const key of Object.keys(text) as Array<Extract<keyof Text, string>>) {
+    const pair = text[key] as Localized<unknown>
+    localized[key] = locale === 'zh' ? pair.zh : pair.en
+  }
+  return localized as Text
 }
 
 /**
@@ -84,100 +90,4 @@ export function resolveLocale(signals: LocaleSignals = {}): Locale {
     if (typeof value === 'string' && value.trim() !== '') return normalizeLocale(value)
   }
   return 'en'
-}
-
-/**
- * The plugin's own copy, in both languages.
- *
- * Keep each value short: it ends up in a desktop popup. Chinese first because
- * this repo's documentation is Chinese; the order carries no meaning.
- */
-export interface LocalizedNotificationText {
-  /** Body when a turn stopped and cannot continue without the human. */
-  blocked: Localized
-  /** Body when a turn hit its output ceiling. */
-  maxTokens: Localized
-  /** Body when a turn failed without an error message. */
-  errorFallback: Localized
-  /** Body when the agent asks a question whose text is empty. */
-  questionFallback: Localized
-  /** Body for an approval request that named neither tool nor reason. */
-  approvalFallback: Localized
-  /** Body for an approval request: the tool it wants to run and why. */
-  approval: Localized<(parts: { tool: string; reason: string }) => string>
-  /** Tool result: a message was queued for the end of the turn. */
-  queued: Localized<(parts: { level: string; sound: boolean }) => string>
-  /** Tool result: silence was queued for the end of the turn. */
-  silent: Localized<() => string>
-}
-
-/**
- * The plugin's copy resolved for one language: every row of
- * {@link LocalizedNotificationText} with its value already picked.
- *
- * This is what a caller writes from, so no call site has to know that a
- * sentence exists in two languages: it asks {@link textFor} once and uses
- * `text.blocked`, `text.queued({ ... })` and so on.
- */
-export interface NotificationText {
-  /** Body when a turn stopped and cannot continue without the human. */
-  blocked: string
-  /** Body when a turn hit its output ceiling. */
-  maxTokens: string
-  /** Body when a turn failed without an error message. */
-  errorFallback: string
-  /** Body when the agent asks a question whose text is empty. */
-  questionFallback: string
-  /** Body for an approval request that named neither tool nor reason. */
-  approvalFallback: string
-  /** Body for an approval request: the tool it wants to run and why. */
-  approval: (parts: { tool: string; reason: string }) => string
-  /** Tool result: a message was queued for the end of the turn. */
-  queued: (parts: { level: string; sound: boolean }) => string
-  /** Tool result: silence was queued for the end of the turn. */
-  silent: () => string
-}
-
-/** The shipped copy; one row per sentence the plugin writes itself. */
-export const TEXT: LocalizedNotificationText = {
-  blocked: { zh: '需要你的输入才能继续', en: 'Waiting for your input to continue' },
-  maxTokens: { zh: '输出达到长度上限，回合被截断', en: 'Output hit the length limit and the turn was cut off' },
-  errorFallback: { zh: '回合因错误结束', en: 'The turn ended with an error' },
-  questionFallback: { zh: 'DSH 在等你的回答', en: 'DSH is waiting for your answer' },
-  approvalFallback: { zh: '等你批准工具调用', en: 'Waiting for your approval' },
-  approval: {
-    zh: ({ tool, reason }) => [tool === '' ? '' : `工具：${tool}`, reason].filter((part) => part !== '').join('；'),
-    en: ({ tool, reason }) => [tool, reason].filter((part) => part !== '').join(' — '),
-  },
-  queued: {
-    zh: ({ level, sound }) => `已排队：回合结束时发送（${level}${sound ? '，带音效' : '，静音'}）`,
-    en: ({ level, sound }) => `Queued: sent when the turn ends (${level}${sound ? ', with sound' : ', silent'})`,
-  },
-  silent: {
-    zh: () => '已排队：本回合结束时保持静默',
-    en: () => 'Queued: stay silent when this turn ends',
-  },
-}
-
-/**
- * Pick the whole table for one language.
- *
- * A caller that has already decided which language this activation speaks asks
- * for the table once and reads plain strings and functions from it, so the
- * bilingual shape stays in this module.
- *
- * @param locale - the language to speak.
- * @returns every row of {@link TEXT}, picked for `locale`.
- */
-export function textFor(locale: Locale): NotificationText {
-  return {
-    blocked: pick(TEXT.blocked, locale),
-    maxTokens: pick(TEXT.maxTokens, locale),
-    errorFallback: pick(TEXT.errorFallback, locale),
-    questionFallback: pick(TEXT.questionFallback, locale),
-    approvalFallback: pick(TEXT.approvalFallback, locale),
-    approval: pick(TEXT.approval, locale),
-    queued: pick(TEXT.queued, locale),
-    silent: pick(TEXT.silent, locale),
-  }
 }

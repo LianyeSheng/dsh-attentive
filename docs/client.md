@@ -2,13 +2,13 @@
 
 English | [中文](/docs/client.zh.md)
 
-This document answers: why `src/client.ts` is a single file that cannot import/export, how it registers through the DSH module loader, what the presence store's contract is, how the detail page's four control groups read and write settings, how connector-group gating works, and what it degrades to when there is no settings service. For the Host-side decisions see `docs/architecture.md` and `docs/modules.md`.
+This document answers: why `src/client.ts` stays a single static script with no runtime import/export, how the shared types and the build-injected generic resolver keep it that way, how it registers through the DSH module loader, what the presence store's contract is, how the detail page's four control groups read and write settings, how connector-group gating works, and what it degrades to when there is no settings service. For the Host-side decisions see `docs/architecture.md` and `docs/modules.md`.
 
 ## 1. The single-file constraint and load shape
 
 `package.json` declares `dsh.client = { platform: 'web', immediately: true }`, and `exports['./client']` points at `dist/client.js`. The browser module loader loads this file as a static script, and the conventions are:
 
-- **No import/export and no JSX**. `tsconfig.client.json` compiles it separately with `module: ESNext`, `lib: DOM` and `types: []`, and the output is the final script; there is no bundler and no runtime dependency.
+- **No runtime import/export and no JSX**. `tsconfig.client.json` compiles it separately with `module: ESNext`, `lib: DOM` and `types: []`, and the output is the final script; there is no bundler and no runtime dependency. The only import is type-only (`import type { Locale, LocalizedText } from './i18n.types.js'`), which tsc erases, and the `Window` augmentation it forces is written as `declare global`. TypeScript still treats that import as making the file a module and appends `export {};`, so `scripts/build-client-copy.mjs` strips the marker, injects the generic `localizeText`/`resolveLocale` runtime from `dist/i18n.js` at the top of `dist/client.js`, and rejects any remaining top-level import/export; `pnpm run build` runs the two tsc passes and then that script. The panel's own `UI_TEXT` table stays in `client.ts` and compiles with it.
 - The module body calls `window.__ModuleLoader__.load` immediately when it runs:
 
 ```js
@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
 ```
 
 - `id` is the package name (`PACKAGE = 'dsh-attentive'`) and also the entry name in the module table; `factory(require)` asks the module table only for `react`, and every component is built with `React.createElement`.
-- The returned object has three members: `inject`, `apply(ctx, config?)` and the test-only `internals: { pickUiLocale, createPresenceStore, UI_TEXT }`. A static module has no exports, so `internals` is the only entry point through which unit tests reach the pure functions.
+- The returned object has three members: `inject`, `apply(ctx, config?)` and the test-only `internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText }`. A static module has no exports, so `internals` is the only entry point through which unit tests reach the pure functions; `UI_TEXT` there is the panel table `client.ts` owns.
 - `inject` is `['remote', 'remote.sessionStatus', 'sessions', 'slots', 'locale']`. `remote.settings` is **not here**: it is an optional dependency, probed through `ctx.get('remote.settings')` or `ctx.remote.settings`, and its absence only disables the panel; the heartbeat carries on as usual.
 - `config` is the browser config DSH syncs over: a Proxy whose every top-level **volatile** field returns a `SyncedConfigRef` on demand (with `get`/`getSnapshot`/`subscribe`); when the Host pushes a new value it updates in place and notifies the subscribers. Non-volatile fields do not appear here.
 - The whole module is evaluated once at page load; a test must install `window`/`document` first and then dynamically import `dist/client.js`.
@@ -94,7 +94,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
   name: 'plugins.detail.section',
   id: 'dsh-attentive:settings',
   order: 40,
-  label: () => UI_TEXT[uiLocale()].settingsTitle,
+  label: () => uiText(uiLocale()).settingsTitle,
 }, Section))
 ```
 
@@ -116,7 +116,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 - A field is enabled when `status === 'ready' && writable && fields` contains that key; otherwise the control is `disabled`, and a switch additionally carries `title="这个 profile 里改不了这个字段"`. When a write fails, the row shows `没保存成功：<reason>` below it.
 - The debug indicator appears only when `debugPresence` is true: an eye icon + `正在看/没在看` + the seconds since the last interaction or the reason it is hidden + the report count. It reads the same presence snapshot as the heartbeat; what the Host receives is the `mark` under the same judgment, and with no main-view Session it only displays and does not report.
 - Every interactive control carries `data-notify-field`, a row carries `data-notify-row`, a section carries `data-notify-section`, the language buttons carry `data-notify-choice` and the indicator carries `data-notify-presence`; tests locate by these attributes and do not depend on the copy.
-- The UI language is decided by `pickUiLocale(panel.display('language'), ctx.locale.getLocale()?.active)`: the plugin's own `language` setting wins, otherwise it follows the DSH interface; only the primary tag `zh` is Chinese and everything else is English. Both `ctx.locale.subscribe` and the config ref subscriptions trigger `panel.bump()` to redraw.
+- The UI language is decided by the injected `resolveLocale({ override: panel.display('language'), preference: ctx.locale.getLocale()?.active })`: the plugin's own `language` setting wins, otherwise it follows the DSH interface; only the primary tag `zh` is Chinese and everything else is English. Both `ctx.locale.subscribe` and the config ref subscriptions trigger `panel.bump()` to redraw.
 
 ## 5. The settings write protocol
 
@@ -188,7 +188,7 @@ The order of one open/write is: `Section` renders for the first time with a matc
 - **Older Host without these two fields**: when the schema lacks `feishuSend`/`feishuTarget` the whole group is marked `unsupported` ("当前版本不支持") and never tries to write a field that does not exist.
 - **Subscription leaks**: the two `ctx.effect`s clean up the timer/listeners and the config/locale subscriptions respectively; after the component unmounts, the fake React's subscription table must be empty.
 - **Load failure**: the module body calls `window.__ModuleLoader__` at load time, so a missing `window` throws during import; if `factory` cannot get React from `require('react')` it throws during activation. Both are environment problems, not runtime degradation points.
-- **Known limitations**: the panel copy (`UI_TEXT`) lives inside `client.ts` and does not come from `locale/*.json`; changing the copy means changing both the Chinese and English versions. The client handles only volatile fields, and non-volatile fields are never writable from the panel. The `value` read by `describe` may be stale because another page changed it, but `display` prefers the pushed config ref, so what it shows is still current.
+- **Known limitations**: the panel copy (`UI_TEXT`) and its `UiCopy` shape live in `src/client.ts`; the table compiles into `dist/client.js` and does not come from `locale/*.json`, so changing the copy means changing the `zh`/`en` pair in `src/client.ts` and rebuilding. The build injects only the generic `localizeText`/`resolveLocale` runtime from the Host. Rows with slots are plain `{name}`/`{seconds}` templates that the client fills through its `format` helper, not formatter functions. The client handles only volatile fields, and non-volatile fields are never writable from the panel. The `value` read by `describe` may be stale because another page changed it, but `display` prefers the pushed config ref, so what it shows is still current.
 
 The tests are concentrated in `test/client.test.js` (42 items): `createPage` fakes `window/document/__ModuleLoader__/Date.now/setInterval`, `createReactHarness` renders a tree with a fake React and records effects/subscriptions, the `settings` parameter has the three modes `'remote'`, `'get'` and `'absent'`, `connectorAccounts` can inject an account stream, absence or a timeout, and `OWN_SUBJECT` is fixed to `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`. The assertions cover gating events, the per-second mark, the heartbeat without settings, the four control groups, language switching, write revision/conflict retry/failure degradation, connector gating and teardown.
 

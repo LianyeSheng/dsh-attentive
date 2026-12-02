@@ -16,6 +16,9 @@ import { activate } from '../dist/index.js'
  * on the machine's `LANG`; a test that is about the language passes its own
  * value (and, for the automatic path, the DSH services below).
  *
+ * Chinese text appears only where a test verifies the plugin's zh copy or an
+ * explicit language choice; the general input fixtures are English.
+ *
  * `claiming` registers a waterfall answerer that claims the request, before the
  * plugin is activated: DSH's Web app does exactly that through its Remote
  * bridges, and a passive observer must still see the request.
@@ -334,11 +337,11 @@ function fakeSessionFeed() {
 
 test('a completed turn sends a popup and plays the completion cue', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '把文档整理一下' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Tidy up the docs' }] } })
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 1 } })
   app.emit('session/event', session, {
     type: 'assistant/message',
-    data: { turn: 1, step: 1, message: { content: [{ type: 'text', text: '整理完了，共改了 3 个文件。' }] } },
+    data: { turn: 1, step: 1, message: { content: [{ type: 'text', text: 'Done, 3 files changed.' }] } },
   })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
@@ -346,8 +349,8 @@ test('a completed turn sends a popup and plays the completion cue', async () => 
 
   const sent = records.find((record) => record.event === 'sent')
   assert.ok(sent, 'notify-send was spawned')
-  assert.equal(sent.title, '把文档整理一下', 'the Session title is the headline')
-  assert.equal(sent.body, '整理完了，共改了 3 个文件。')
+  assert.equal(sent.title, 'Tidy up the docs', 'the Session title is the headline')
+  assert.equal(sent.body, 'Done, 3 files changed.')
   assert.match(sent.icon, /icons\/ok\.png$/)
   assert.equal(sent.code, 0)
 
@@ -359,14 +362,14 @@ test('a completed turn sends a popup and plays the completion cue', async () => 
 
 test('an approval request uses the attention cue', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
   app.emit('approval/request', { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }, () => Promise.resolve('allowed-once'))
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '清理旧日志')
+  assert.equal(sent.title, 'Clean up the old logs')
   assert.equal(sent.body, '工具：bash；要执行删除')
   assert.match(sent.icon, /icons\/attention\.png$/)
   const played = records.find((record) => record.event === 'sound-played')
@@ -375,7 +378,7 @@ test('an approval request uses the attention cue', async () => {
 
 test('an approval reaches the observer past a claiming bridge registered first', async () => {
   const app = harness({}, { claiming: { 'approval/request': 'allowed-once' } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
   const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
   const outcome = await app.waterfall('approval/request', request, () => Promise.resolve('unavailable'))
@@ -384,30 +387,30 @@ test('an approval reaches the observer past a claiming bridge registered first',
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '清理旧日志')
+  assert.equal(sent.title, 'Clean up the old logs')
   assert.equal(sent.body, '工具：bash；要执行删除')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
 test('a structured question reaches the observer past a claiming bridge registered first', async () => {
   const app = harness({}, { claiming: { 'user-questions/request': { answers: [] } } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '装哪个桌面' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Which desktop should I install?' }] } })
   const agent = { id: 's1', session }
-  const request = { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] }
+  const request = { agent, questions: [{ id: 'q', question: 'Use plan A or plan B?' }] }
   const outcome = await app.waterfall('user-questions/request', request, () => Promise.resolve({ answers: [] }))
   assert.deepEqual(outcome, { answers: [] }, 'the claiming answerer still owns the decision')
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '装哪个桌面')
-  assert.equal(sent.body, '用方案 A 还是方案 B？')
+  assert.equal(sent.title, 'Which desktop should I install?')
+  assert.equal(sent.body, 'Use plan A or plan B?')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
 test('a failed turn is red and uses the falling cue', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '跑一下测试' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Run the tests' }] } })
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 2 } })
   app.emit('session/event', session, {
     type: 'turn/end',
@@ -417,7 +420,7 @@ test('a failed turn is red and uses the falling cue', async () => {
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '跑一下测试')
+  assert.equal(sent.title, 'Run the tests')
   assert.equal(sent.body, 'tool crashed')
   assert.match(sent.icon, /icons\/error\.png$/)
   const played = records.find((record) => record.event === 'sound-played')
@@ -491,7 +494,7 @@ test('the notify tool queues its text and sends it at turn end', async () => {
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 21 } })
 
   const value = await tool.execute(
-    { title: '构建通过', body: '## 结论\n**全部** 8 个包已构建', level: 'success' },
+    { title: 'Build passed', body: '## Summary\n**All** 8 packages built', level: 'success' },
     { agent: { id: 's1' } },
   )
   assert.equal(value.queued, true)
@@ -504,8 +507,8 @@ test('the notify tool queues its text and sends it at turn end', async () => {
 
   assert.ok(records.some((record) => record.event === 'queued-send'))
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '构建通过')
-  assert.equal(sent.body, '结论 全部 8 个包已构建')
+  assert.equal(sent.title, 'Build passed')
+  assert.equal(sent.body, 'Summary All 8 packages built')
   assert.doesNotMatch(sent.body, /[#*`]/)
   assert.match(sent.icon, /icons\/ok\.png$/)
   assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/bounce\.ogg$/)
@@ -515,7 +518,7 @@ test('the notify tool honours level, sound and required arguments', async () => 
   const app = harness({})
   const tool = app.tools.get('notify')
 
-  await tool.execute({ title: '构建失败', body: 'tsc 退出 2', level: 'error', sound: false }, { agent: { id: 's1' } })
+  await tool.execute({ title: 'Build failed', body: 'tsc exited 2', level: 'error', sound: false }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 22, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent'])
   const sent = records.find((record) => record.event === 'sent')
@@ -530,9 +533,9 @@ test('a queued message replaces the fallback, so the user is told once', async (
   const app = harness({})
   const tool = app.tools.get('notify')
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 7 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '重建索引' }] } })
-  await tool.execute({ title: '索引已重建', body: '共 4210 个文件' }, { agent: { id: 's1' } })
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '好了' }] } } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Rebuild the index' }] } })
+  await tool.execute({ title: 'Index rebuilt', body: '4210 files total' }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Done' }] } } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 7, reason: { kind: 'completed' } } })
   await waitForEvents(app.log, ['queued-send', 'sent', 'sound-played'])
   await settle(80)
@@ -541,94 +544,94 @@ test('a queued message replaces the fallback, so the user is told once', async (
 
   const sent = records.filter((record) => record.event === 'sent')
   assert.equal(sent.length, 1, 'the user is told once')
-  assert.equal(sent[0].title, '索引已重建', 'the lead text wins over the automatic notice')
-  assert.equal(sent[0].body, '共 4210 个文件')
+  assert.equal(sent[0].title, 'Index rebuilt', 'the lead text wins over the automatic notice')
+  assert.equal(sent[0].body, '4210 files total')
 })
 
 test('a title-only call keeps the turn summary in the body slot', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '重建索引' }] } })
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '好了，共 4210 个文件' }] } } })
-  await app.tools.get('notify').execute({ title: '索引已重建' }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Rebuild the index' }] } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Done, 4210 files total' }] } } })
+  await app.tools.get('notify').execute({ title: 'Index rebuilt' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 24, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '索引已重建')
-  assert.equal(sent.body, '好了，共 4210 个文件', 'the turn summary fills the untouched slot')
+  assert.equal(sent.title, 'Index rebuilt')
+  assert.equal(sent.body, 'Done, 4210 files total', 'the turn summary fills the untouched slot')
 })
 
 test('a body-only call keeps the Session title as the headline', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '重建索引' }] } })
-  await app.tools.get('notify').execute({ body: '共 4210 个文件' }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Rebuild the index' }] } })
+  await app.tools.get('notify').execute({ body: '4210 files total' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 25, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '重建索引')
-  assert.equal(sent.body, '共 4210 个文件')
+  assert.equal(sent.title, 'Rebuild the index')
+  assert.equal(sent.body, '4210 files total')
 })
 
 test('an empty call fills both slots from the defaults', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '同步配置' }] } })
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '都装好了' }] } } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Sync the config' }] } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Everything installed' }] } } })
   await app.tools.get('notify').execute({}, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 26, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '同步配置')
-  assert.equal(sent.body, '都装好了')
+  assert.equal(sent.title, 'Sync the config')
+  assert.equal(sent.body, 'Everything installed')
 })
 
 test('a failed turn keeps the lead text but takes the failure cue', async () => {
   const app = harness({})
-  await app.tools.get('notify').execute({ title: '脚本跑完了', body: '退出码 2', level: 'success' }, { agent: { id: 's1' } })
+  await app.tools.get('notify').execute({ title: 'Script finished', body: 'Exit code 2', level: 'success' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 27, reason: { kind: 'error', error: { message: 'oom' } } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent', 'sound-played'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '脚本跑完了', 'the lead still wrote the text')
-  assert.equal(sent.body, '退出码 2')
+  assert.equal(sent.title, 'Script finished', 'the lead still wrote the text')
+  assert.equal(sent.body, 'Exit code 2')
   assert.match(sent.icon, /icons\/error\.png$/, 'the outcome colours the icon')
   assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/fail\.ogg$/)
 })
 
 test('a structured question carries the question text and the attention cue', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '装哪个桌面' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Which desktop should I install?' }] } })
   const agent = { id: 's1', session }
   app.emit(
     'user-questions/request',
-    { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] },
+    { agent, questions: [{ id: 'q', question: 'Use plan A or plan B?' }] },
     () => Promise.resolve({ answers: [] }),
   )
   const records = await waitForEvent(app.log, 'sent')
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '装哪个桌面')
-  assert.equal(sent.body, '用方案 A 还是方案 B？')
+  assert.equal(sent.title, 'Which desktop should I install?')
+  assert.equal(sent.body, 'Use plan A or plan B?')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
 test('the fallback body is plain text even when the reply is markdown', async () => {
   const app = harness({})
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '查一下 PTC' }] } })
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '## 结论\n\n**在机制上可以**' }] } } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Check PTC' }] } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '## Verdict\n\n**It works in principle**' }] } } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 8, reason: { kind: 'completed' } } })
   const records = await waitForEvent(app.log, 'sent')
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '查一下 PTC')
-  assert.equal(sent.body, '结论在机制上可以')
+  assert.equal(sent.title, 'Check PTC')
+  assert.equal(sent.body, 'Verdict It works in principle')
   assert.doesNotMatch(sent.body, /[#*_`[\]]/, 'the body is plain text')
 })
 
@@ -731,7 +734,7 @@ function failingBackend() {
 
 test('a popup that never started is logged as failed, not sent', async () => {
   const app = harness({ sound: '' }, { backend: failingBackend() })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '整理一下' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Tidy it up' }] } })
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 1 } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
   const records = await waitForEvent(app.log, 'failed')
@@ -740,7 +743,7 @@ test('a popup that never started is logged as failed, not sent', async () => {
   assert.ok(records.some(record => record.event === 'failed'), 'a null exit code is a failure')
   assert.equal(records.some(record => record.event === 'sent'), false, 'nothing was delivered')
   const failed = records.find(record => record.event === 'failed')
-  assert.equal(failed.title, '整理一下')
+  assert.equal(failed.title, 'Tidy it up')
   assert.match(failed.error, /ENOENT/)
 })
 
@@ -808,7 +811,7 @@ test('a fresh heartbeat silences a queued message too', async () => {
   const app = harness({}, { sessionStatus: feed.feed })
   feed.push('s1')
   await feed.settled()
-  await app.tools.get('notify').execute({ title: '构建完成', body: '产物已生成' }, { agent: { id: 's1' } })
+  await app.tools.get('notify').execute({ title: 'Build complete', body: 'Artifacts generated' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 13, reason: { kind: 'completed' } } })
   const records = await waitForEvent(app.log, 'presence-watching')
   await settle(100)
@@ -896,7 +899,7 @@ test('a failed or blocked turn speaks even while the user is watching', async ()
 test('a watched approval is silent', async () => {
   const feed = fakeSessionFeed()
   const app = harness({}, { sessionStatus: feed.feed })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
   const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
   feed.push('s1')
@@ -915,7 +918,7 @@ test('a watched approval is silent', async () => {
 test('an approval speaks once the heartbeat stops', async () => {
   const feed = fakeSessionFeed()
   const app = harness({ presenceWindowMs: 30 }, { sessionStatus: feed.feed })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
   const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
   feed.push('s1')
@@ -937,13 +940,13 @@ test('an approval speaks once the heartbeat stops', async () => {
 test('a watched structured question is silent', async () => {
   const feed = fakeSessionFeed()
   const app = harness({}, { sessionStatus: feed.feed })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '装哪个桌面' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Which desktop should I install?' }] } })
   const agent = { id: 's1', session }
   feed.push('s1')
   await feed.settled()
   app.emit(
     'user-questions/request',
-    { agent, questions: [{ id: 'q', question: '用方案 A 还是方案 B？' }] },
+    { agent, questions: [{ id: 'q', question: 'Use plan A or plan B?' }] },
     () => Promise.resolve({ answers: [] }),
   )
   const records = await waitForEvent(app.log, 'presence-watching')
@@ -967,27 +970,27 @@ test('watchPresence false notifies even with a fresh heartbeat', async () => {
 })
 
 test('the headline names the Session so parallel runs are distinguishable', async () => {
-  const app = harness({}, { sessionTitle: { get: () => ({ title: '修 dotfiles 的 notify 插件' }) } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '帮我改插件' }] } })
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '改完了' }] } } })
+  const app = harness({}, { sessionTitle: { get: () => ({ title: 'Fix the notify plugin for dotfiles' }) } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Help me update the plugin' }] } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'All done' }] } } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 31, reason: { kind: 'completed' } } })
   const records = await waitForEvent(app.log, 'sent')
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '修 dotfiles 的 notify 插件', 'the Session title is the headline')
-  assert.equal(sent.body, '改完了')
+  assert.equal(sent.title, 'Fix the notify plugin for dotfiles', 'the Session title is the headline')
+  assert.equal(sent.body, 'All done')
 })
 
 test('a missing Session title falls back to the first prompt', async () => {
   const app = harness({}, { sessionTitle: { get: () => undefined } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '同步配置到另一台机器' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Sync the config to another machine' }] } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 32, reason: { kind: 'completed' } } })
   const records = await waitForEvent(app.log, 'sent')
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '同步配置到另一台机器')
+  assert.equal(sent.title, 'Sync the config to another machine')
   assert.equal(sent.body, '')
 })
 
@@ -1006,14 +1009,14 @@ test('a turn that only waits on running workers stays silent', async () => {
 test('a lead message still goes out while its workers run', async () => {
   const child = { id: 'c1', status: 'running', session: { header: { parentSession: 's1' } } }
   const app = harness({}, { agents: [child] })
-  await app.tools.get('notify').execute({ title: '已拆成 3 个子任务', body: '正在并行处理' }, { agent: { id: 's1' } })
+  await app.tools.get('notify').execute({ title: 'Split into 3 subtasks', body: 'Running in parallel' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 41, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['queued-send', 'sent'], 1000)
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, '已拆成 3 个子任务')
-  assert.equal(sent.body, '正在并行处理')
+  assert.equal(sent.title, 'Split into 3 subtasks')
+  assert.equal(sent.body, 'Running in parallel')
 })
 
 /*
@@ -1026,8 +1029,8 @@ test('a lead message still goes out while its workers run', async () => {
 test('an approval carries the queued message, and the turn end does not repeat it', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 50 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
-  await app.tools.get('notify').execute({ title: '要删 3 个文件', body: '确认后继续', level: 'success' }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
+  await app.tools.get('notify').execute({ title: '3 files to delete', body: 'Confirm to continue', level: 'success' }, { agent: { id: 's1' } })
   app.emit(
     'approval/request',
     { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
@@ -1041,8 +1044,8 @@ test('an approval carries the queued message, and the turn end does not repeat i
 
   const sent = records.filter((record) => record.event === 'sent')
   assert.equal(sent.length, 1, 'the block is the only popup')
-  assert.equal(sent[0].title, '要删 3 个文件', 'the lead wrote the headline')
-  assert.equal(sent[0].body, '确认后继续', 'and the body')
+  assert.equal(sent[0].title, '3 files to delete', 'the lead wrote the headline')
+  assert.equal(sent[0].body, 'Confirm to continue', 'and the body')
   assert.match(sent[0].icon, /icons\/attention\.png$/, 'a block is attention, whatever level the lead picked')
   assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/spring\.ogg$/)
   assert.equal(records.find((record) => record.event === 'fallback-skipped').reason, 'announced')
@@ -1051,7 +1054,7 @@ test('an approval carries the queued message, and the turn end does not repeat i
 test('an approval without a queued message still silences the turn-end fallback', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 51 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
     { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
@@ -1072,14 +1075,14 @@ test('an approval without a queued message still silences the turn-end fallback'
 test('a decision written after the block is still sent at turn end', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 52 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
     { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvent(app.log, 'sent')
-  await app.tools.get('notify').execute({ title: '删除完成', body: '共 3 个文件' }, { agent: { id: 's1' } })
+  await app.tools.get('notify').execute({ title: 'Deletion complete', body: '3 files total' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 52, reason: { kind: 'completed' } } })
   const records = await waitForSends(app.log, 2)
   await settle(100)
@@ -1087,15 +1090,15 @@ test('a decision written after the block is still sent at turn end', async () =>
 
   const sent = records.filter((record) => record.event === 'sent')
   assert.equal(sent.length, 2, 'the block, then the lead speaking again')
-  assert.equal(sent[1].title, '删除完成')
-  assert.equal(sent[1].body, '共 3 个文件')
+  assert.equal(sent[1].title, 'Deletion complete')
+  assert.equal(sent[1].body, '3 files total')
   assert.match(sent[1].icon, /icons\/ok\.png$/, 'the new decision keeps its own level')
 })
 
 test('a failure after the block still speaks', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 53 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
     { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
@@ -1135,7 +1138,7 @@ test('the decision reminder stops once the block already told the user', async (
 test('a silent decision never silences a block', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 55 } })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '清理旧日志' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   await app.tools.get('notify').execute({ skip: true }, { agent: { id: 's1' } })
   app.emit(
     'approval/request',
@@ -1409,11 +1412,11 @@ test('the Feishu connector stays off until it is switched on', async () => {
 test('an enabled connector also sends the notification, after the popup', async () => {
   const connector = fakeConnector()
   const app = harness({ feishuSend: true }, { connector })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: '把文档整理一下' }] } })
+  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Tidy up the docs' }] } })
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 81 } })
   app.emit('session/event', session, {
     type: 'assistant/message',
-    data: { turn: 81, step: 1, message: { content: [{ type: 'text', text: '整理完了，共改了 3 个文件。' }] } },
+    data: { turn: 81, step: 1, message: { content: [{ type: 'text', text: 'Done, 3 files changed.' }] } },
   })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 81, reason: { kind: 'completed' } } })
   const records = await waitForEvents(app.log, ['sent', 'connector-sent'])
@@ -1421,7 +1424,7 @@ test('an enabled connector also sends the notification, after the popup', async 
 
   assert.equal(connector.calls.length, 1)
   assert.deepEqual(connector.calls[0], {
-    text: '把文档整理一下\n整理完了，共改了 3 个文件。',
+    text: 'Tidy up the docs\nDone, 3 files changed.',
     target: '',
   })
   const row = records.find((record) => record.event === 'connector-sent')

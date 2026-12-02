@@ -11,9 +11,9 @@
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json` → `dist/`（Host + 单文件 client） |
-| `pnpm run typecheck` | 同一套编译，加 `--noEmit`，不写 `dist/` |
-| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **223 项全过** |
+| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/`（Host + 单文件 client；构建只注入通用取词器，`UI_TEXT` 随 `client.ts` 编译） |
+| `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
+| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **225 项全过** |
 | `node --test test/` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
 | `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
@@ -24,12 +24,12 @@
 
 | 文件 | 项数 | 测什么 | 怎样伪造 DSH / 桌面 |
 | --- | --- | --- | --- |
-| `plugin.test.js` | 68 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
+| `plugin.test.js` | 71 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
 | `client.test.js` | 42 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
 | `platform.test.js` | 39 | macOS/Windows 纯 argv/脚本构造、真实 spawn 路径、DND、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript, defaults, afplay })` 指过去；不碰真实桌面 |
 | `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
-| `notify.test.js` | 30 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、DND 输出、`LEVELS`、指导语 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
-| `i18n.test.js` | 19 | 语言归一化、优先级、两份 copy、偏好探针顺序、1 秒缓存 | 假 `clientModules`/`settings` 对象；不需要 DSH |
+| `notify.test.js` | 33 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、DND 输出、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
+| `i18n.test.js` | 16 | 语言归一化、优先级、`localizeText`、偏好探针顺序、1 秒缓存 | 假 `clientModules`/`settings` 对象；不需要 DSH |
 
 **DSH 的伪造方式**：`plugin.test.js` 的 `ctx` 实现 `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`；`inject(['settings'], cb)` 在服务缺失时不调用 `cb`，与 Cordis 的“child 保持 pending”一致。`activate(ctx, config, { connector })` 让测试替换飞书通道，其余（options、presence、turn、delivery）保持 Host 真实接线。
 
@@ -43,7 +43,7 @@
 | --- | --- |
 | `src/config.ts` | `Options` 加字段；`DEFAULTS` 加默认值；要面板可改就在 `Config` 加同名字段并挂 `.volatile()`，写清 description |
 | 消费模块 | 用 `options.current().<字段>` 而不是 apply 时捕获的变量；只有 activation 语义才用 `activation` 快照 |
-| `src/client.ts` | volatile 且要面板：数字项进 `SLIDERS`，布尔项进 `NOTIFICATION_FIELDS`，文本项单独渲染；`FALLBACKS` 与 `UI_TEXT` 两份都加 |
+| `src/client.ts` | volatile 且要面板：数字项进 `SLIDERS`，布尔项进 `NOTIFICATION_FIELDS`，文本项单独渲染；兜底值进 `FALLBACKS`，文案进 `src/client.ts` 的 `UI_TEXT` 表 |
 | `test/notify.test.js` | 默认值/解析/volatile 引用断言 |
 | `test/plugin.test.js` | 改完下一张通知就生效的端到端断言 |
 | `test/client.test.js` | 控件存在、写入值、禁用条件 |
@@ -53,12 +53,14 @@
 
 | 位置 | 动作 |
 | --- | --- |
-| Host 自己写的句子 | `src/i18n.ts`：`LocalizedNotificationText` 加字段、`TEXT` 写 zh/en、`textFor` 补 pick；调用点用 `text.<字段>` |
-| 面板文案/提示 | `src/client.ts`：`UiCopy` 加字段，`UI_TEXT.zh`/`.en` 各一份；控件 label/description 同步 |
-| 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER` 或工具 description；测试按正则断言关键句 |
-| 测试 | `i18n.test.js` 两种语言各断言一次；client 文案按语言切换断言 |
+| Host 自己写的句子 | `src/notify.ts`：`NotificationText` 加字段、`NOTIFICATION_TEXT` 写 zh/en 一对，由 `notificationText(locale)` 解析；调用点用 `text.<字段>` |
+| 面板文案/提示 | `src/client.ts`：`UiCopy` 加字段、`UI_TEXT` 写中英两值；控件 label/description 同步。带槽位的行是 `{name}` 模板，由客户端的 `format` 填空，不再写成函数 |
+| 模型可见文本 | `src/tool.ts` 的 `NOTIFY_GUIDANCE`、`DECISION_REMINDER` 或工具 description；这段文本和示例都是英文，测试按正则断言关键句 |
+| 测试 | `notify.test.js` 每条通知文案两种语言各断言一次；`i18n.test.js` 测通用取词器；client 文案按语言切换断言 |
 
 `locale/zh.json`、`locale/en.json` 只放插件在 DSH 插件列表里的标题/描述，不放运行时通知文案。
+
+双语规则只覆盖用户可见文本。config schema 的 description、工具的 description 与参数 description、以及 platform/connector 的内部错误日志按设计保持英文：读它们的是开发者或模型，不是最终用户，不要翻译成两份。
 
 ### 加一个面板控件
 
@@ -103,7 +105,7 @@
 ## 4. 发布
 
 - **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
-- `pnpm pack --dry-run --json` 当前是 **84 个文件**：`dist/` 41 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
+- `pnpm pack --dry-run --json` 当前是 **85 个文件**：`dist/` 42 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
 - 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
 - `engines.dsh: ^0.2.0` 由 DSH 的 `plugin-compatibility.ts` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 检查；因此当前 `0.2.3-alpha.3` 能通过，而普通 semver 规则（不含 prerelease）会判为不满足。改这个范围前先想清楚要不要支持 prerelease。
 - `engines.node >= 22`；`dsh.bundle.platforms` 决定这个 bundle 允许在哪些平台安装；`dsh.client.platform = web` 决定浏览器半边加载。
@@ -111,7 +113,7 @@
 ## 5. 常见坑
 
 - **`.ts` 后缀 import**：`tsconfig.json` 用 `module: NodeNext` + `rewriteRelativeImportExtensions`，源码里写 `./turn.ts` 才合法；编译后 tsc 会改写成 `.js`。别改成无后缀或 `.js`。
-- **client 半边不能 import/export/JSX**：`src/client.ts` 是静态脚本，用了 import/export 就加载失败；组件只能 `React.createElement`。`tsconfig.client.json` 的 `types: []` 也意味着别依赖 Node 类型。
+- **client 半边不能运行时 import/export/JSX**：`src/client.ts` 是静态脚本，运行时 import/export 会加载失败；type-only import 允许且被擦除，构建脚本会剥掉它产生的 `export {};` 并注入通用的 `localizeText`/`resolveLocale` 运行时。组件只能 `React.createElement`。`tsconfig.client.json` 的 `types: []` 也意味着别依赖 Node 类型。
 - **`process.argv[1]` 解析 schemastery**：`config.ts` 用 `createRequire(process.argv[1] ?? import.meta.url)` 去 DSH 的安装路径找 `@deepseek-ai/schemastery`；裸 Node 下没有，`Config` 是 `undefined` 是预期，不是构建错误。
 - **改了 `src/**` 忘记 build**：profile 跑的是 `dist/`；`pnpm test` 会先 build，手动验证前也要 build，否则跑的是旧产物。
 - **platform 测试依赖类型剥离**：Node 22.18 以下需要 `--experimental-strip-types`；太老的 Node 直接报语法错误。

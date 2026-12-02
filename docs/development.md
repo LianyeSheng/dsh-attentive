@@ -11,9 +11,9 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | Command | Purpose |
 | --- | --- |
 | `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json` → `dist/` (the Host plus a single-file client) |
-| `pnpm run typecheck` | The same compilation with `--noEmit`, writing no `dist/` |
-| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 223 pass** |
+| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-copy.mjs` → `dist/` (the Host plus a single-file client; the build injects only the generic text resolver, while `UI_TEXT` compiles with `client.ts`) |
+| `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
+| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 225 pass** |
 | `node --test test/` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
 | `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
 | `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |
@@ -24,12 +24,12 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 
 | File | Cases | What it tests | How DSH / the desktop is faked |
 | --- | --- | --- | --- |
-| `plugin.test.js` | 68 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); a real spawn of `true` as the notifier/player; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
+| `plugin.test.js` | 71 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); a real spawn of `true` as the notifier/player; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
 | `client.test.js` | 42 | The heartbeat store, the per-second mark, the four panel groups, settings writes, connector gating, teardown | Fake `window`/`document`/`__ModuleLoader__`; fake `Date.now`/`setInterval`; a fake React render tree; three `settings` modes; a fake `connectorAccounts` stream |
 | `platform.test.js` | 39 | Pure macOS/Windows argv and script construction, real spawn paths, DND, dispose | `mkdtempSync` writes a `/bin/sh` fake executable; `createDarwinBackend({ osascript, defaults, afplay })` points at it; never touches the real desktop |
 | `connector.test.js` | 24 | Feishu CLI discovery, `auth status` parsing, argv, text truncation, probe caching/concurrency, send failures, dispose | Injects `run`/`resolveCli`/`cli`; fakes an `@larksuite/cli` package and a fake CLI in a temporary directory |
-| `notify.test.js` | 30 | Pure functions: `resolveOptions`, volatile dereferencing, text, the plan/two slots, assets, DND output, `LEVELS`, guidance | No I/O; scans `icons/` and `sounds/` in the real package directory |
-| `i18n.test.js` | 19 | Language normalization, precedence, the two copies, preference probe order, the 1-second cache | Fake `clientModules`/`settings` objects; DSH is not needed |
+| `i18n.test.js` | 16 | Language normalization, precedence, `localizeText`, preference probe order, the 1-second cache | Fake `clientModules`/`settings` objects; DSH is not needed |
+| `notify.test.js` | 33 | Pure functions: `resolveOptions`, volatile dereferencing, text, the plan/two slots, assets, DND output, `LEVELS`, guidance, bilingual copy | No I/O; scans `icons/` and `sounds/` in the real package directory |
 
 **How DSH is faked**: the `ctx` in `plugin.test.js` implements `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`; `inject(['settings'], cb)` does not call `cb` when the service is missing, matching Cordis's "child stays pending". `activate(ctx, config, { connector })` lets a test replace the Feishu channel, while everything else (options, presence, turn, delivery) keeps the real Host wiring.
 
@@ -43,7 +43,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | --- | --- |
 | `src/config.ts` | Add the field to `Options`; add the default to `DEFAULTS`; for panel editability add a same-named field to `Config` and attach `.volatile()`, with a clear description |
 | Consumer module | Use `options.current().<field>` rather than a variable captured at apply time; take an `activation` snapshot only for activation semantics |
-| `src/client.ts` | Volatile and panel-exposed: numeric settings go into `SLIDERS`, boolean ones into `NOTIFICATION_FIELDS`, text ones are rendered separately; add to both `FALLBACKS` and `UI_TEXT` |
+| `src/client.ts` | Volatile and panel-exposed: numeric settings go into `SLIDERS`, boolean ones into `NOTIFICATION_FIELDS`, text ones are rendered separately; add the fallback to `FALLBACKS` and the copy to the `UI_TEXT` table in `src/client.ts` |
 | `test/notify.test.js` | Default value, resolution and volatile reference assertions |
 | `test/plugin.test.js` | An end-to-end assertion that the change applies to the next notification |
 | `test/client.test.js` | Control presence, value writes, disabled conditions |
@@ -53,12 +53,14 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 
 | Location | Action |
 | --- | --- |
-| Sentences the Host writes itself | `src/i18n.ts`: add the field to `LocalizedNotificationText`, write zh/en in `TEXT`, add the pick in `textFor`; call sites use `text.<field>` |
-| Panel copy and hints | `src/client.ts`: add the field to `UiCopy`, one entry each in `UI_TEXT.zh`/`.en`; keep the control label/description in sync |
-| Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER` or the tool description in `src/tool.ts`; tests assert the key sentences by regex |
-| Tests | `i18n.test.js` asserts once per language; client copy is asserted across a language switch |
+| Sentences the Host writes itself | `src/notify.ts`: add the field to `NotificationText`, write its `zh`/`en` pair in `NOTIFICATION_TEXT`, and let `notificationText(locale)` resolve it; call sites use `text.<field>` |
+| Panel copy and hints | `src/client.ts`: add the field to `UiCopy` and both values to `UI_TEXT`; keep the control label/description in sync. Slots are `{name}`-style templates rendered by the client's `format` helper, not functions |
+| Model-visible text | `NOTIFY_GUIDANCE`, `DECISION_REMINDER` or the tool description in `src/tool.ts`; this text and its examples are English, and tests assert the key sentences by regex |
+| Tests | `notify.test.js` asserts every notification row in both languages; `i18n.test.js` covers the generic resolver; client copy is asserted across a language switch |
 
 `locale/zh.json` and `locale/en.json` hold only the plugin's title/description in the DSH plugin list, not runtime notification copy.
+
+The bilingual rule covers only user-visible text. Config-schema descriptions, the tool description and parameter descriptions, and platform/connector internal error logs stay English by design: developers or the model read them, not the end user. Do not translate them into the two copies.
 
 ### Adding a panel control
 
@@ -103,7 +105,7 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 ## 4. Release
 
 - **`dist/` is not in git**: build output ships only with the npm package. A profile installed by symlink from this repository must run `pnpm run build` first; both `prepack` and `prepublishOnly` rebuild before packing/publishing.
-- `pnpm pack --dry-run --json` currently reports **84 files**: 41 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, `platform/*`, `connectors/*`) plus 43 non-dist files (`LICENSE`, `package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, 2 `tools/*.py`). The number changes when a source file or a document is added, so re-check it before releasing.
+- `pnpm pack --dry-run --json` currently reports **85 files**: 42 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, the copied `i18n.types.d.ts`, `platform/*`, `connectors/*`) plus 43 non-dist files (`LICENSE`, `package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, 2 `tools/*.py`). The number changes when a source file or a document is added, so re-check it before releasing.
 - Publish with `pnpm publish` (run `pnpm login` first the first time); to look at the artifact first, use `pnpm pack --pack-destination /tmp`.
 - `engines.dsh: ^0.2.0` is checked by DSH's `plugin-compatibility.ts` with `semver.satisfies(runtime, range, { includePrerelease: true })`; the current `0.2.3-alpha.3` therefore passes, while ordinary semver rules (without prerelease) would judge it unsatisfied. Think through whether prereleases must be supported before changing this range.
 - `engines.node >= 22`; `dsh.bundle.platforms` decides which platforms this bundle may be installed on; `dsh.client.platform = web` decides that the browser half loads.
@@ -111,7 +113,7 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 ## 5. Common pitfalls
 
 - **`.ts`-suffixed imports**: `tsconfig.json` uses `module: NodeNext` + `rewriteRelativeImportExtensions`, so only `./turn.ts` in source is legal; after compilation tsc rewrites it to `.js`. Do not change it to a suffix-less or `.js` import.
-- **The client half cannot use import/export/JSX**: `src/client.ts` is a static script, and using import/export makes it fail to load; components can only use `React.createElement`. `types: []` in `tsconfig.client.json` also means do not depend on Node types.
+- **The client half cannot use runtime import/export/JSX**: `src/client.ts` is a static script, so a runtime import or export makes it fail to load; a type-only import is allowed and erased, and the build script strips the resulting `export {};` and injects the generic `localizeText`/`resolveLocale` runtime. Components can only use `React.createElement`, and `types: []` in `tsconfig.client.json` means do not depend on Node types.
 - **`process.argv[1]` resolves schemastery**: `config.ts` uses `createRequire(process.argv[1] ?? import.meta.url)` to find `@deepseek-ai/schemastery` on DSH's install path; under bare Node it is absent, so `Config` being `undefined` is expected, not a build error.
 - **Changing `src/**` without rebuilding**: a profile runs `dist/`; `pnpm test` builds first, and manual verification must build first too, or you are running the old output.
 - **Platform tests rely on type stripping**: below Node 22.18 this needs `--experimental-strip-types`; a Node that is too old fails with a syntax error outright.

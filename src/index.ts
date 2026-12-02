@@ -32,7 +32,7 @@ import { createFeishuChannel } from './connectors/feishu.ts'
 import { createDelivery, createRecorder } from './delivery.ts'
 import { resolveCueFiles } from './cues.ts'
 import { resolveIcons } from './icons.ts'
-import { resolveText } from './language.ts'
+import { resolveLanguage } from './language.ts'
 import { createBackend } from './platform/index.ts'
 import type { DesktopBackend } from './platform/types.ts'
 import { createPresence } from './presence.ts'
@@ -49,16 +49,17 @@ export { DEFAULTS, createOptionSource, resolveOptions } from './config.ts'
 export type { OptionSource } from './config.ts'
 export { textOf, oneLine, truncate, plainText } from './text.ts'
 export {
-  pick, normalizeLocale, resolveLocale, textFor, TEXT,
+  localizeText, normalizeLocale, resolveLocale,
 } from './i18n.ts'
-export type { Locale, Localized, LocalizedNotificationText, NotificationText } from './i18n.ts'
-export { readLocalePreference, resolveText } from './language.ts'
-export type { LocaleReading, LocaleSource, ResolvedText } from './language.ts'
+export type { Locale, Localized, LocalizedText } from './i18n.ts'
+export { readLocalePreference, resolveLanguage } from './language.ts'
+export type { LocaleReading, LocaleSource, ResolvedLanguage } from './language.ts'
 export { resolveIcon } from './icons.ts'
 export { resolveSound } from './cues.ts'
 export {
-  FALLBACK_TITLE, LEVELS, composeNotification, planNotification,
+  FALLBACK_TITLE, LEVELS, NOTIFICATION_TEXT, composeNotification, notificationText, planNotification,
 } from './notify.ts'
+export type { LocalizedNotificationText, NotificationText } from './notify.ts'
 export { DECISION_REMINDER, NOTIFY_GUIDANCE } from './tool.ts'
 export {
   FEISHU_CONNECTOR, connectorText, createFeishuChannel, parseAuthStatus, resolveFeishuCli, sendArgs,
@@ -157,7 +158,7 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
   // decided it, so a real machine can be checked without a build change. A
   // recorder without a file writes nothing, so this costs a normal profile
   // nothing at all.
-  const reading = resolveText(ctx, options)
+  const reading = resolveLanguage(ctx, options)
   record('locale', { locale: reading.locale, source: reading.source })
   const presence = createPresence(ctx, source, record)
   const connector = deps.connector ?? createFeishuChannel({ record })

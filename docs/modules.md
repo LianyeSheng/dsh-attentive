@@ -74,7 +74,7 @@ Convention: the signatures below are taken from the implementation, and the valu
   - `slot(value, fallback)`: the lead's slot goes through `plainText(oneLine())` first and an empty string uses the default; the approval cue is fixed to `attention` regardless of the lead's `level`.
   - The approval reason is taken in the current language: `locale === 'zh'` uses `displayReason.zh ?? .en ?? reason`, otherwise `en ?? zh ?? reason`; the body uses `text.approval({tool, reason}) || text.approvalFallback`. A question takes the first `questions[0].question` and falls back to `questionFallback` when empty.
 - **The decision order inside `endTurn`** (matching the code, not the summary order in the file-header comment):
-  1. `active = options.current()`, `resolveText`, `elapsedMs` (`startedAt === 0` → `Infinity`), `snapshot`.
+  1. `active = options.current()`, `resolveLanguage` + `notificationText(locale)`, `elapsedMs` (`startedAt === 0` → `Infinity`), `snapshot`.
   2. Take `queued = takePending(key)` and `announced = announcedAt.get(key)`, and delete the mark; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail/startedAt`.
   3. `plan = planNotification(...)` (`null` when the outcome switches are not satisfied).
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`, return.
@@ -126,7 +126,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 
 - **Responsibility**: register the `notify` tool; remove that tool from members and add a guard; inject into the lead the standing call policy and the "no decision yet this turn" reminder.
 - **Public interface**:
-  - `NOTIFY_GUIDANCE`, `DECISION_REMINDER` (string constants).
+  - `NOTIFY_GUIDANCE`, `DECISION_REMINDER` (English string constants, examples included).
   - `registerNotifyTool(ctx, options, turns)`, `registerMemberMasks(ctx, options, record)`, `registerGuidance(ctx, options, turns)`.
   - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`, `ToolDefinition`.
 - **Key invariants**:
@@ -141,7 +141,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 | `sound` | boolean | Only an explicit `false` mutes the sound; the default is `true` |
 
   - The enqueue key is `exec.agent.id`, not the session id; without `exec.agent` the tool result is still returned but nothing is enqueued (the tests enqueue through `{ agent: { id: 's1' } }`).
-  - The tool's `render` calls `resolveText` with the `options` captured at registration. Because `language` is volatile, there is a known exception here: after the language changes on the detail page the popup and the panel change immediately, but the tool's receipt in the transcript waits for a plugin reload.
+  - The tool's `render` calls `resolveLanguage` with the `options` captured at registration, then `notificationText(locale)`. Because `language` is volatile, there is a known exception here: after the language changes on the detail page the popup and the panel change immediately, but the tool's receipt in the transcript waits for a plugin reload.
   - Member removal is enabled only when `leadOnly` is truthy: `agent/created` (`{ global: true }`) calls `agent.ctx.tools.restrict({ deny: ['notify'] })` on agents with `origin === 'subagent'`; `agent/disposed` releases the matching disposer; members that already exist at activation are removed right away; `ctx.tools.guard` rejects a member's residual call to `notify` with the error code `NOTIFY_LEAD_ONLY`.
   - Guidance is registered only when `guidance && tool` (false for either means neither): `systemPrompt.section` has `order` 3200 and `systemPrompt.context` has `order` 130; both return an empty string for Sessions with `origin === 'subagent'`. The reminder returns an empty string when `hasPending(session.id) || wasAnnounced(session.id)`.
 - **Failure modes**: a missing `agent.ctx` makes `restrict` throw → records `tool-hide-failed` and does not affect activation; the guard is registered only when the tool is on too; when the tool is off the guidance disappears along with it (that is the code's behavior, contrary to the intuition that guidance is independent).
@@ -150,8 +150,9 @@ Convention: the signatures below are taken from the implementation, and the valu
 ## `notify.ts`
 
 - **Responsibility**: turn the `turn/end` reason into a default notification plan; implement the two-slot composition of "title + body"; define `LEVELS` and `FALLBACK_TITLE`.
-- **Public interface**: `planNotification(reason, snapshot, options, text): NotificationPlan | null`, `composeNotification(planned, override, cue): ComposedNotification`, `LEVELS`, `FALLBACK_TITLE`.
+- **Public interface**: `planNotification(reason, snapshot, options, text): NotificationPlan | null`, `composeNotification(planned, override, cue): ComposedNotification`, `LEVELS`, `FALLBACK_TITLE`, `NotificationText`, `LocalizedNotificationText`, `NOTIFICATION_TEXT`, `notificationText(locale)`.
 - **Key invariants**:
+  - This module owns the notification copy: `NotificationText` is the resolved shape (strings and formatters), `LocalizedNotificationText = LocalizedText<NotificationText>` is the bilingual table, and `notificationText(locale)` returns the resolved shape. No other module carries these sentences.
   - `completed` → `notifyOnCompleted`; title `titleCompleted` or the Session title; body the last assistant text; cue `completed`.
   - `error` → `notifyOnError`; title `titleError`; body `clean(reason.error.message ?? snapshot.detail) || text.errorFallback`; cue `error`.
   - `blocked`/`max-tokens` → `notifyOnAttention`; title `titleAttention`; body fixed to `text.blocked`/`text.maxTokens`; cue `attention`.
@@ -164,15 +165,18 @@ Convention: the signatures below are taken from the implementation, and the valu
 - **Failure modes**: an unknown cue is not treated as an error: `iconFor` falls back to the completion icon and `cueFor` returns an empty string so nothing plays; `composeNotification(null, {}, null)` yields `{title:'DSH', body:'', sound:null}`. The fallback branch never reaches this point (step 8 already excluded `plan === null`), but the queued branch can: with `autoOutcome` and the outcome switch off, `plan` is `null` while the title/body can still be composed from the lead's slots or `FALLBACK_TITLE`.
 - **Where it is tested**: the planning/bilingual/slot/length/asset/`LEVELS` cases in `test/notify.test.js`; the end-to-end copy assertions in `test/plugin.test.js`.
 
-## `i18n.ts` and `language.ts`
+## `i18n.types.d.ts`, `i18n.ts` and `language.ts`
 
-- **Responsibility**: `i18n.ts` holds the bilingual constants, language-tag normalization and priority; `language.ts` probes the language preference DSH stored and produces the `{locale, text, source}` the current notification should use.
-- **Public interface**: `Locale`, `Localized<T>`, `pick`, `normalizeLocale`, `resolveLocale(signals)`, `TEXT`, `textFor(locale)`; `readLocalePreference(ctx)`, `resolveText(ctx, options)`, `LocaleReading`, `ResolvedText`.
+- **Responsibility**: `i18n.types.d.ts` only defines the vocabulary: `Locale`, `Localized<Value>` (one value in both languages) and `LocalizedText<Text>` (a text definition whose every field is a `Localized` pair). `i18n.ts` only resolves a `LocalizedText` table to one language (`localizeText`) and decides the language (`normalizeLocale`, `resolveLocale`); it holds no copy. `language.ts` probes the language preference DSH stored and returns `{locale, source}`. Concrete copy lives with its owner: `notify.ts` declares `NotificationText`, `LocalizedNotificationText`, `NOTIFICATION_TEXT` and `notificationText(locale)`; `client.ts` declares `UiCopy`, `LocalizedText<UiCopy>`, `UI_TEXT` and `uiText(locale)`.
+- **Public interface**: `Locale`, `Localized<Value>`, `LocalizedText<Text>`, `localizeText(text, locale)`, `normalizeLocale(value)`, `resolveLocale(signals)`, `LocaleSignals`; `readLocalePreference(ctx)`, `resolveLanguage(ctx, options)`, `LocaleReading`, `ResolvedLanguage`; `NotificationText`, `LocalizedNotificationText`, `NOTIFICATION_TEXT`, `notificationText(locale)`.
 - **Key invariants**:
   - Only `zh`/`en` are produced; `normalizeLocale` treats only the primary tag `zh` as Chinese, so `zh-CN/zh_Hant/ZH` are all Chinese and everything else (including `ja` and absence) is English.
   - `resolveLocale` order: `override` being `zh`/`en` → the DSH preference (non-empty `preference`) → `LC_ALL`/`LC_MESSAGES`/`LANG` → English.
-  - Preference probe order: the `config.preference` of the row in `clientModules.graph().entries` whose id matches `/(?:^|-)locale$/`; otherwise the `value.preference` of the entry with `ns === 'locale'` in `settings.describe()`; otherwise none. `readLocalePreference` caches nothing, and `resolveText` caches for 1 second through `storedPreference` (by `ctx` identity).
-  - `resolveText` decides the locale afresh on every call, so after `language` changes in the panel the next notification changes with it; only the preference read is cached.
+  - Preference probe order: the `config.preference` of the row in `clientModules.graph().entries` whose id matches `/(?:^|-)locale$/`; otherwise the `value.preference` of the entry with `ns === 'locale'` in `settings.describe()`; otherwise none. `readLocalePreference` caches nothing, and `resolveLanguage` caches for 1 second through `storedPreference` (by `ctx` identity).
+  - `resolveLanguage` decides the locale afresh on every call, so after `language` changes in the panel the next notification changes with it; only the preference read is cached.
+  - `localizeText` walks every row of the table: a string stays a string and a formatter stays a function. `LocalizedText<Text>` makes a missing `zh` or `en` field a compile error, and the function never invents a key.
+  - The panel copy is not injected: `client.ts` owns `UI_TEXT`; `scripts/build-client-copy.mjs` copies only the generic `localizeText`/`resolveLocale` runtime into `dist/client.js` after both tsc passes, strips the `export {};` that tsc appends because the type-only import makes the file a module, and rejects any remaining top-level import/export. `pnpm run build` is two tsc invocations plus that script.
+  - Only user-visible text is bilingual: notification bodies, panel copy, Feishu text, locale metadata and the README/docs. Config-schema descriptions, the `notify` tool's description and parameter descriptions, the guidance/reminder prompt, and the platform/connector internal error logs stay English, because developers or the model read them rather than the end user.
   - The full preference probe order:
 
 | Order | Probe | Success condition | `source` |
@@ -182,8 +186,8 @@ Convention: the signatures below are taken from the implementation, and the valu
 | 2 | `settings.describe()` | An entry with `ns === 'locale'` and a non-empty `value.preference` exists | `settings` |
 | 3 | `process.env` | The first non-empty of `LC_ALL` → `LC_MESSAGES` → `LANG` | `none` |
 | 4 | Fallback | English | `none` |
-- **Failure modes**: a missing graph/settings, a wrong shape and a throwing `describe()` all count as "this step has no answer" and the next step follows; when every probe fails it falls back to the environment variables and then to English; every `TEXT` entry has both a Chinese and an English version, so `textFor` never misses a key.
-- **Where it is tested**: `test/i18n.test.js` (19 cases: normalization, priority, copy completeness, probe order, caching); language switching and `auto` following in `test/plugin.test.js`; the bilingual copy in `test/notify.test.js`.
+- **Failure modes**: a missing graph/settings, a wrong shape and a throwing `describe()` all count as "this step has no answer" and the next step follows; when every probe fails it falls back to the environment variables and then to English. Every required row of a `LocalizedText` table has both languages, so a missing field is a compile error rather than a missing popup.
+- **Where it is tested**: `test/i18n.test.js` (normalization, priority, `localizeText`, probe order, caching); the copy completeness and wording in `test/notify.test.js`; language switching and `auto` following in `test/plugin.test.js`; the panel copy across a language switch in `test/client.test.js`.
 
 ## `cues.ts` and `icons.ts`
 
@@ -281,6 +285,6 @@ Log writes themselves do not block: `appendFile(...).catch(() => {})`; when the 
 
 ## Pointers to the other halves
 
-`src/client.ts` is the entire implementation of the browser half (presence store + four groups of detail-page panels + settings writes + the connector account gate), and its single-file constraint, store contract and write protocol are in `docs/client.md`. `src/platform/*` is the cross-platform backend, whose contract, shared `run()` logic and the steps for adding a platform are in `docs/platform.md`. `src/connectors/feishu.ts` serves only the Host's additional channel; the browser side takes part only through the panel switch and the account flow.
+`src/client.ts` is the entire implementation of the browser half (presence store + four groups of detail-page panels + settings writes + the connector account gate); it imports only the shared types from `i18n.types.d.ts`, defines its own panel copy, and the build injects only the generic resolver from `i18n.ts`, while the single-file constraint, store contract and write protocol are in `docs/client.md`. `src/platform/*` is the cross-platform backend, whose contract, shared `run()` logic and the steps for adding a platform are in `docs/platform.md`. `src/connectors/feishu.ts` serves only the Host's additional channel; the browser side takes part only through the panel switch and the account flow.
 
 Next: `docs/platform.md` covers the commands, arguments and extension points of the three desktop backends.
