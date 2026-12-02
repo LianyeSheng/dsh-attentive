@@ -276,6 +276,8 @@ const SCHEMA_FIELDS = {
   notifyOnAttention: { type: 'boolean', meta: { default: true } },
   notifyOnAborted: { type: 'boolean', meta: { default: false } },
   respectDnd: { type: 'boolean', meta: { default: true } },
+  dndNotifyBlocked: { type: 'boolean', meta: { default: false } },
+  dndNotifyError: { type: 'boolean', meta: { default: false } },
   suppressWhileChildrenRun: { type: 'boolean', meta: { default: true } },
   debugPresence: { type: 'boolean', meta: { default: false } },
   feishuSend: { type: 'boolean', meta: { default: false } },
@@ -955,10 +957,14 @@ test('the controls cover every field in the settings, connectors, notifications 
       'notifyOnAttention',
       'notifyOnAborted',
       'respectDnd',
+      'dndNotifyBlocked',
+      'dndNotifyError',
       'suppressWhileChildrenRun',
       'debugPresence',
     ])
-    assert.equal(view.switches.length, 8, '飞书开关、六个通知开关加调试模式')
+    assert.equal(view.switches.length, 10, '飞书开关、八个通知开关加调试模式')
+    assert.match(view.text, /勿扰时仍提醒阻塞/)
+    assert.match(view.text, /勿扰时仍提醒出错/)
     assert.equal(view.field('feishuSend').props.disabled, true, '没有连接器时飞书开关禁用')
 
     for (const [field, range] of Object.entries({
@@ -1183,7 +1189,7 @@ test('a missing settings service disables the controls with a notice instead of 
   try {
     const view = await open(run)
     assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
-    assert.equal(view.switches.length, 8, '控件仍然渲染，只是禁用')
+    assert.equal(view.switches.length, 10, '控件仍然渲染，只是禁用')
     for (const control of view.switches) assert.equal(control.props.disabled, true)
     for (const field of ['activityHoldMs', 'volume']) {
       assert.equal(view.field(field).props.disabled, true)

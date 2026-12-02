@@ -96,13 +96,13 @@ The order below comes from the `endTurn` implementation in `src/turn.ts` (the fi
 4. **Compute the default notification**: `plan = planNotification(...)`. It is `null` when the result switches (`notifyOnCompleted/Error/Attention/Aborted`) are not satisfied; `completed/error/blocked/max-tokens/aborted` each carry a title, a body, and a cue.
 5. **The lead explicitly asked for silence**: `queued.skip && !autoOutcome` → record `fallback-skipped / queued-skip` and return. Failure, blocked, and max-tokens are not affected by `skip`.
 6. **Already spoken by an approval or question**: `!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → record `fallback-skipped / announced` and return. The comparison is on the write sequence: only a newly written decision newer than the mark continues.
-7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome`. Slots the lead did not write are filled in by `composeNotification` with defaults.
+7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome` and `dndException` (`blocked` or `error` for those two outcomes). Slots the lead did not write are filled in by `composeNotification` with defaults.
 8. **This turn already reminded**: `announced && !autoOutcome` → record `announced` and return. This covers the case where there is no new queue.
 9. **The result itself is silent**: `plan === null` → return. The automatic copy is still governed by the result switches.
 10. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
-11. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
+11. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`.
 
-Only after step 11 does control enter `delivery.notify`: the presence gate lives in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence`, and only failure-type outcomes do.
+Only after step 11 does control enter `delivery.notify`: the presence gate and the Do Not Disturb gate live in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence` but do pass `dndException: 'blocked'`, and only failure-type outcomes pass `ignorePresence`.
 
 ## 5. Approvals and questions: how plan A differs
 
@@ -115,7 +115,7 @@ They differ from an ordinary turn in only four points:
 1. **Timing**: pop immediately, without waiting for `turn/end`, because this is exactly the moment when the user has to act.
 2. **The queue is consumed**: `takePending` takes away the messages already queued in this turn and overwrites the approval/question default copy slot by slot with the lead's title/body; `skip: true` is discarded here (`lead === undefined`), because blocking itself cannot be suppressed by “no reminder needed this turn”.
 3. **Fixed attention**: the icon and the sound are fixed to `attention`, ignoring the `level` the lead chose.
-4. **Marking**: `markAnnounced(session.id)` records the current `writeSeq`. Steps 6 and 8 of `turn/end` use it to skip the automatic fallback; only “a new decision written after the mark” (`seq > announced`) or failure/blocked/max-tokens keeps it talking.
+4. **Marking**: `markAnnounced(session.id)` records the current `writeSeq`. Steps 6 and 8 of `turn/end` use it to skip the automatic fallback; only “a new decision written after the mark” (`seq > announced`) or failure/blocked/max-tokens keeps it talking, and Do Not Disturb can still suppress the result unless the matching exception switch is on.
 
 With `notifyOnAttention: false` an approval/question neither pops nor consumes the queue; the queue is left to `turn/end`. presence still applies: while the user is looking at the page the approval is silent too, and it pops only after the heartbeat expires. Note that in the implementation `markAnnounced` runs unconditionally after `notify`, even when this popup was silenced by presence; a silenced approval therefore still stops this turn's automatic fallback from popping.
 
@@ -123,14 +123,14 @@ With `notifyOnAttention: false` an approval/question neither pops nor consumes t
 
 | Path | Fields covered | When it takes effect | Where it is written |
 | --- | --- | --- | --- |
-| Plugin row `config` | All 37 items | The 23 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
-| volatile fields | 14 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
-| Detail-page panel | Only the 14 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
+| Plugin row `config` | All 39 items | The 23 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
+| volatile fields | 16 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
+| Detail-page panel | Only the 16 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
 
 - **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, `player`, `dndCommand`, the icon/sound/title/length/logging, and the like are all fixed at activation.
 - The reference shape of **path 2** is `{ get(): T }`; `resolveOptions` dereferences it, and `createOptionSource().current()` reruns the whole table on every decision. The client side gets a reference with `get`/`getSnapshot`/`subscribe`.
 - **Path 3** can write only volatile fields: the panel's `describe()` finds this plugin's namespace and uses the returned `revision` for optimistic concurrency control, retrying once on a conflict; when the profile has no settings service mounted the panel is disabled, but the heartbeat keeps running.
-- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `volume`, `respectDnd`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` affects popups and panel copy only; the agent-facing `notify` receipt is English-only.
+- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `volume`, `respectDnd`, `dndNotifyBlocked`, `dndNotifyError`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` affects popups and panel copy only; the agent-facing `notify` receipt is English-only.
 
 ## 7. The presence path and the division of labor with `activityHoldMs`
 

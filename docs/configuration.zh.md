@@ -11,9 +11,9 @@
 - `config` 为 `null`、数组或非对象时等价于全默认。
 - 详细实现与失败模式见 `docs/modules.md` 的 `config.ts` 一节。
 
-## 2. 完整 37 项
+## 2. 完整 39 项
 
-「volatile」= 字段在 `Config` 里声明 `.volatile()`，稳定引用原地更新；「面板」= 详情页四组控件里可改。两者恰好是同一组 14 项。
+「volatile」= 字段在 `Config` 里声明 `.volatile()`，稳定引用原地更新；「面板」= 详情页四组控件里可改。两者恰好是同一组 16 项。
 
 | 键 | 默认值 | 说明 | volatile | 面板 |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,9 @@
 | `soundEnabled` | `true` | 全局提醒音开关；关闭后所有 cue 都不播，弹窗、未读标记和飞书副本照常 | 是 | 可 |
 | `volume` | `0.85` | 0–1；Linux/macOS 映射到播放器，Windows 忽略；详情页显示 0–100% | 是 | 可 |
 | `player` | `''` | 仅 Linux：播放器命令；空则探测 `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | 否 | 不可 |
-| `respectDnd` | `true` | 勿扰时只静音、弹窗照发；false 则完全不探测勿扰 | 是 | 可 |
+| `respectDnd` | `true` | 勿扰时整条提醒都不发：无弹窗、无提示音、无飞书副本；false 则完全不探测勿扰 | 是 | 可 |
+| `dndNotifyBlocked` | `false` | 勿扰时仍发阻塞回合，以及阻塞中的审批/提问请求 | 是 | 可 |
+| `dndNotifyError` | `false` | 勿扰时仍发出错回合 | 是 | 可 |
 | `dndCommand` | `''` | 仅 Linux：替换勿扰探测**可执行文件**；空用内置 quickshell 探测 | 否 | 不可 |
 | `feishuSend` | `false` | 打开后，每条已决定发送的通知再通过飞书连接器发一份；桌面与飞书互不影响 | 是 | 可 |
 | `feishuTarget` | `''` | 飞书接收者：`oc_…` 群聊、`ou_…` 用户，空 = 发给当前登录账号本人 | 是 | 可 |
@@ -57,9 +59,9 @@
 
 ## 3. volatile 语义
 
-14 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`respectDnd`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
+16 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
 
-- **为什么只有这 14 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
+- **为什么只有这 16 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
 - **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
 - **写了为什么有时像没生效**：不是 volatile 的字段（`enabled`、`command`、`icon*`、`debugLog` 等）在 activation 时定型，改配置后要重载插件；`enabled` 虽然总开关但不在 `Config` 里，面板根本没有这个控件。`watchPresence`、`leadOnly`、`tool`、`guidance` 也是 activation 时决定。
 - **给 agent 看的文字固定英文**：`notify` 工具的 transcript 回执是给模型读的，不是给用户的，所以固定英文、不跟随 `language`；改语言只影响弹窗和面板文案。
@@ -67,7 +69,7 @@
 
 ## 4. 连接器通道（`feishuSend` / `feishuTarget`）
 
-`feishuSend: true` 时，每条**已经通过 presence 门禁**的通知会额外交给飞书通道：桌面弹窗照发，飞书再发一份。两条通道互不等待，飞书失败只写 `connector-failed`/`connector-skipped` 日志，不影响桌面。`feishuTarget` 为空时发给 `lark-cli auth status` 探测到的登录账号；`oc_…` 是群聊，`ou_…` 或其它非空值是用户 open id。
+`feishuSend: true` 时，每条**已经通过 presence 与勿扰门禁**的通知会额外交给飞书通道：桌面弹窗照发，飞书再发一份。两条通道互不等待，飞书失败只写 `connector-failed`/`connector-skipped` 日志，不影响桌面。`feishuTarget` 为空时发给 `lark-cli auth status` 探测到的登录账号；`oc_…` 是群聊，`ou_…` 或其它非空值是用户 open id。
 
 - 通道使用 `@deepseek-ai/dsh-feishu` 已安装并登录的 `lark-cli`；账号探测 30 秒缓存，首次发送时才探测。机器上没有 CLI 或没有登录不会让插件报错，只会跳过。
 - 详情页面板的「连接器」分组只在当前 DSH 有 `connectorAccounts` 服务、飞书连接器已安装且 `phase === 'connected'` 时让开关可动；直接在 `config` 里写 `feishuSend: true` 会绕过这个界面门控，Host 仍会尝试发送并如实记日志。
@@ -122,7 +124,7 @@ activityHoldMs: 300000
 soundEnabled: false
 ```
 
-`respectDnd` 也只影响声音、弹窗照发，但它跟随系统；`soundEnabled: false` 是无条件的。两种都照样发弹窗、未读标记和飞书副本。`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundEnabled: false` 直接跳过 cue 和勿扰探测，同时保留已选音量。`soundError` 为空时会回退 `soundAttention`。
+`soundEnabled: false` 只关掉所有 cue，弹窗、未读标记和飞书副本照常；勿扰仍要探测，因为它门控整条提醒。`respectDnd: true` 时系统一进勿扰就压掉弹窗、cue 和飞书副本，`dndNotifyBlocked` / `dndNotifyError` 再把阻塞回合和出错回合（含阻塞中的审批/提问）单独放回来。`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundError` 为空时会回退 `soundAttention`。
 
 **离开电脑也想收到**：`feishuSend: true`、`feishuTarget: ''`；先确认飞书连接器已授权，接收者留空就发给登录账号本人。
 
@@ -139,8 +141,8 @@ debugPresence: true
 
 | 改动 | 生效方式 |
 | --- | --- |
-| 面板里的 14 项 | 立即，不重载插件、不刷新页面 |
-| 直接改插件行 `config` | 重载插件后生效；若改的是 14 个 volatile 字段且经 settings 服务写入，则原地生效 |
+| 面板里的 16 项 | 立即，不重载插件、不刷新页面 |
+| 直接改插件行 `config` | 重载插件后生效；若改的是 16 个 volatile 字段且经 settings 服务写入，则原地生效 |
 | 其余 23 项 | 重载插件后生效；其中 `command`/`player`/`dndCommand`/`icon*`/`sound*` 等资产类在重载后的下一次投递时用新值 |
 | `enabled: false` | 重载后完全不弹；重新启用也要重载 |
 

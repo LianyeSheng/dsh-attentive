@@ -11,9 +11,9 @@ This document answers: which settings the plugin has, what their defaults are, w
 - A `config` that is `null`, an array, or not an object is equivalent to all defaults.
 - For the implementation and its failure modes, see the `config.ts` section of `docs/modules.md`.
 
-## 2. All 37 settings
+## 2. All 39 settings
 
-"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 14 settings.
+"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 16 settings.
 
 | Key | Default | Description | volatile | Panel |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,9 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `soundEnabled` | `true` | Global cue switch; off silences every cue while the popup, the unread mark and the Feishu copy still go out | yes | yes |
 | `volume` | `0.85` | 0–1; mapped to the player on Linux/macOS, ignored on Windows; the detail page shows 0–100% | yes | yes |
 | `player` | `''` | Linux only: the player command; when empty, probes `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | no | no |
-| `respectDnd` | `true` | Under Do Not Disturb only the sound is muted and the popup still fires; when false, Do Not Disturb is not probed at all | yes | yes |
+| `respectDnd` | `true` | Under Do Not Disturb suppress the whole reminder: no popup, cue or Feishu copy; when false, Do Not Disturb is not probed at all | yes | yes |
+| `dndNotifyBlocked` | `false` | Under Do Not Disturb, still send blocked turns and blocking approval/question requests | yes | yes |
+| `dndNotifyError` | `false` | Under Do Not Disturb, still send failed turns | yes | yes |
 | `dndCommand` | `''` | Linux only: replaces the Do Not Disturb probe **executable**; empty uses the built-in quickshell probe | no | no |
 | `feishuSend` | `false` | When on, every notification already decided to be sent is also sent once through the Feishu connector; desktop and Feishu do not affect each other | yes | yes |
 | `feishuTarget` | `''` | Feishu recipient: `oc_…` a group chat, `ou_…` a user; empty = send to the currently signed-in account itself | yes | yes |
@@ -57,9 +59,9 @@ This document answers: which settings the plugin has, what their defaults are, w
 
 ## 3. volatile semantics
 
-The 14 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `respectDnd`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
+The 16 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `respectDnd`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
 
-- **Why only these 14 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
+- **Why only these 16 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
 - **Why a write takes effect immediately**: the settings service writes the new value into the profile's settings document and updates the plugin row's volatile reference; the Host re-resolves it through `options.current()` on every decision, and the client receives the pushed `SyncedConfigRef`. Neither a plugin reload nor a page refresh is needed.
 - **Why a write sometimes seems to have no effect**: fields that are not volatile (`enabled`, `command`, `icon*`, `debugLog` and so on) are fixed at activation, so a configuration change needs a plugin reload; `enabled` is the master switch but is not in `Config`, so the panel has no such control at all. `watchPresence`, `leadOnly`, `tool` and `guidance` are also decided at activation.
 - **Agent-facing text stays English**: the `notify` tool's transcript receipt is read by the model, not the user, so it is English-only and does not follow `language`; changing the language affects popups and panel copy only.
@@ -67,7 +69,7 @@ The 14 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence
 
 ## 4. The connector channel (`feishuSend` / `feishuTarget`)
 
-With `feishuSend: true`, every notification that **has already passed the presence gate** is additionally handed to the Feishu channel: the desktop popup still fires and Feishu sends one more copy. The two channels do not wait for each other, and a Feishu failure only writes `connector-failed`/`connector-skipped` logs without affecting the desktop. When `feishuTarget` is empty, the notification goes to the signed-in account detected by `lark-cli auth status`; `oc_…` is a group chat, and `ou_…` or any other non-empty value is a user open id.
+With `feishuSend: true`, every notification that **has already passed the presence and Do Not Disturb gates** is additionally handed to the Feishu channel: the desktop popup still fires and Feishu sends one more copy. The two channels do not wait for each other, and a Feishu failure only writes `connector-failed`/`connector-skipped` logs without affecting the desktop. When `feishuTarget` is empty, the notification goes to the signed-in account detected by `lark-cli auth status`; `oc_…` is a group chat, and `ou_…` or any other non-empty value is a user open id.
 
 - The channel uses the `lark-cli` that `@deepseek-ai/dsh-feishu` installed and signed in; the account probe is cached for 30 seconds and only runs on the first send. A machine without the CLI or without a sign-in does not make the plugin error out; it only skips.
 - The "Connectors" group in the detail-page panel only enables its switch when the current DSH has the `connectorAccounts` service, the Feishu connector is installed, and `phase === 'connected'`; writing `feishuSend: true` directly in `config` bypasses this UI gating, and the Host still tries to send and logs truthfully.
@@ -122,7 +124,7 @@ Five minutes without touching the mouse still counts as watching. Conversely, `w
 soundEnabled: false
 ```
 
-`respectDnd` also mutes only the sound and keeps the popup, but it follows the system; `soundEnabled: false` is unconditional. Either way the popup, the unread mark and the Feishu copy still go out. `volume: 0` still spawns the player, and only an empty path truly does not spawn one; `soundEnabled: false` skips the cue and the DND probe entirely while keeping the chosen level. When `soundError` is empty it falls back to `soundAttention`.
+`soundEnabled: false` silences every cue but leaves the popup, the unread mark and the Feishu copy in place; Do Not Disturb is still probed because it gates the whole reminder. `respectDnd: true` suppresses popup, cue and Feishu copy while the system reports DND, and `dndNotifyBlocked` / `dndNotifyError` opt blocked and failed turns (including blocking approval/question requests) back in. `volume: 0` still spawns the player, and only an empty path truly does not spawn one; when `soundError` is empty it falls back to `soundAttention`.
 
 **Still receive them while away from the computer**: `feishuSend: true`, `feishuTarget: ''`; first confirm the Feishu connector is authorized, and an empty recipient sends to the signed-in account itself.
 
@@ -139,8 +141,8 @@ The former makes the Host write one JSON line per decision (for the event table 
 
 | Change | How it takes effect |
 | --- | --- |
-| The 14 settings in the panel | Immediately, with no plugin reload and no page refresh |
-| Editing the plugin row's `config` directly | Takes effect after a plugin reload; if the change touches the 14 volatile fields and is written through the settings service, it takes effect in place |
+| The 16 settings in the panel | Immediately, with no plugin reload and no page refresh |
+| Editing the plugin row's `config` directly | Takes effect after a plugin reload; if the change touches the 16 volatile fields and is written through the settings service, it takes effect in place |
 | The remaining 23 settings | Take effect after a plugin reload; among them the asset-like ones such as `command`/`player`/`dndCommand`/`icon*`/`sound*` use the new value on the next delivery after the reload |
 | `enabled: false` | After a reload nothing pops at all; re-enabling also needs a reload |
 

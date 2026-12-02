@@ -96,13 +96,13 @@ sequenceDiagram
 4. **算默认通知**：`plan = planNotification(...)`。结果开关（`notifyOnCompleted/Error/Attention/Aborted`）不满足时它是 `null`；`completed/error/blocked/max-tokens/aborted` 各自带标题、正文和 cue。
 5. **lead 明确要求静默**：`queued.skip && !autoOutcome` → 记 `fallback-skipped / queued-skip` 并返回。失败、阻塞、超长不受 `skip` 影响。
 6. **已被审批/提问说过**：`!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → 记 `fallback-skipped / announced` 并返回。比较的是写入序号：新写的决定比标记新才继续。
-7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 后返回。lead 没写的槽由 `composeNotification` 用默认值补。
+7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 与 `dndException`（阻塞/出错这两种结果才有）后返回。lead 没写的槽由 `composeNotification` 用默认值补。
 8. **本回合已提醒过**：`announced && !autoOutcome` → 记 `announced` 并返回。这里覆盖“没有新队列”的情况。
 9. **结果本身静默**：`plan === null` → 返回。自动文案仍受结果开关控制。
 10. **lead 只是在等 worker**：`!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → 记 `children-running` 并返回。
-11. **兜底投递**：`notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
+11. **兜底投递**：`notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`。
 
-第 11 步之后才进入 `delivery.notify`：presence 门禁在 `delivery` 里，不在 `turn` 里；审批/提问不传 `ignorePresence`，失败类 outcome 才传。
+第 11 步之后才进入 `delivery.notify`：presence 门禁和勿扰门禁都在 `delivery` 里，不在 `turn` 里；审批/提问不传 `ignorePresence`，但传 `dndException: 'blocked'`；只有失败类 outcome 才传 `ignorePresence`。
 
 ## 5. 审批与提问：方案 A 的差别
 
@@ -115,7 +115,7 @@ sequenceDiagram
 1. **时机**：立刻弹，不等 `turn/end`。因为这才是用户必须动手的时刻。
 2. **队列被消费**：`takePending` 把本回合已排队的消息取走，用 lead 的标题/正文逐槽覆盖审批/提问的默认文案；`skip: true` 在这里被丢弃（`lead === undefined`），阻塞本身不能被“这回合不用提醒”压掉。
 3. **固定 attention**：图标和音效固定为 `attention`，忽略 lead 选的 `level`。
-4. **打标**：`markAnnounced(session.id)` 记录当前的 `writeSeq`。`turn/end` 第 6、8 步据此跳过自动兜底；只有“标记之后又写了新决定”（`seq > announced`）或失败/阻塞/超长才继续说话。
+4. **打标**：`markAnnounced(session.id)` 记录当前的 `writeSeq`。`turn/end` 第 6、8 步据此跳过自动兜底；只有“标记之后又写了新决定”（`seq > announced`）或失败/阻塞/超长才继续说话；勿扰仍可能压住结果，除非对应的例外开关打开。
 
 `notifyOnAttention: false` 时审批/提问既不弹也不消费队列，队列留给 `turn/end`。presence 仍然生效：用户正看着页面时审批也静默，心跳过期后才弹。注意实现上 `markAnnounced` 在 `notify` 之后无条件执行，即使这次 popup 被 presence 静默了；因此被静默的审批仍会让本回合的自动兜底不再弹。
 
@@ -123,14 +123,14 @@ sequenceDiagram
 
 | 通道 | 覆盖字段 | 生效时机 | 写到哪里 |
 | --- | --- | --- | --- |
-| 插件行 `config` | 全部 37 项 | 非 volatile 的 23 项在 `apply` 时解析；改后需重载插件 | profile 的 `cordis.patch.yml` 行配置 |
-| volatile 字段 | 14 项（`Config` 里声明 `.volatile()`） | 原地更新稳定引用，Host 每次决策重新读 | settings 服务更新引用；客户端 boot 拿到同一组引用 |
-| 详情页面板 | 仅上述 14 项 | 保存后立即生效，不重载插件 | `remote.settings.update(ns, patch, revision)` → profile 用户设置 |
+| 插件行 `config` | 全部 39 项 | 非 volatile 的 23 项在 `apply` 时解析；改后需重载插件 | profile 的 `cordis.patch.yml` 行配置 |
+| volatile 字段 | 16 项（`Config` 里声明 `.volatile()`） | 原地更新稳定引用，Host 每次决策重新读 | settings 服务更新引用；客户端 boot 拿到同一组引用 |
+| 详情页面板 | 仅上述 16 项 | 保存后立即生效，不重载插件 | `remote.settings.update(ns, patch, revision)` → profile 用户设置 |
 
 - **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、`dndCommand`、图标/音效/标题/长度/日志等都在 activation 时定型。
 - **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
 - **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
+- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
 
 ## 7. presence 链路与 `activityHoldMs` 的分工
 

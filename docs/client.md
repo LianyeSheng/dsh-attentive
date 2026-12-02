@@ -109,7 +109,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | Settings | `activityHoldMs`, `presenceWindowMs` | two range sliders, showing seconds each |
 | Settings | `volume` | a percentage slider; the speaker button on its right toggles `soundEnabled`, and the slider is disabled while muted |
 | Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
-| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `suppressWhileChildrenRun` | six switches, in array order |
+| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun` | eight switches, in array order |
 | Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
 - Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
@@ -134,7 +134,7 @@ The panel's only write path is `ctx.remote.settings`:
 
 `panel.display(field)` has a fixed priority: `pending` → the browser config ref (`config[field].get()`, the latest value the Host pushed) → the `value` returned by `describe` → the schema default → the file's `FALLBACKS`. This explains why a change shows immediately without a reload: after a successful write the Host pushes the new value back through the config ref, and `display` reads the ref directly instead of waiting for the next `describe`.
 
-Only the 14 fields declared `.volatile()` in the Host's `Config` are writable; the `describe` schema is exactly the projection of those 14 fields. `enabled`, `command`, `icon*`, `debugLog` and the rest are not in the panel, and changing them requires reloading the plugin (see `docs/configuration.md`).
+Only the 16 fields declared `.volatile()` in the Host's `Config` are writable; the `describe` schema is exactly the projection of those 16 fields. `enabled`, `command`, `icon*`, `debugLog` and the rest are not in the panel, and changing them requires reloading the plugin (see `docs/configuration.md`).
 
 ## 6. Connector group gating
 
@@ -200,10 +200,10 @@ The tests are concentrated in `test/client.test.js` (44 items): `createPage` fak
 | heartbeat | mark only when visible/focused/active all hold; hold expiry stops the mark; the hold value is read fresh every beat; no mark without a main-view Session; the mark payload is acknowledge |
 | listeners | the eight events' target/type/passive/capture match the code; the cleanup function removes the timer and every listener |
 | panel subject | another plugin's subject returns `null`; a detail page that was never opened does not `describe` |
-| panel controls | the four section groups' titles and language switching; all 14 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
+| panel controls | the four section groups' titles and language switching; all 16 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
 | settings write | switch/language segment writes carry the revision; a conflict re-describes and retries once; the returned new revision serves the next write; a namespace exposed through `ctx.get` is writable too |
 | settings absent | with no settings service the controls are disabled with a hint and the heartbeat carries on; a missing namespace degrades the same way; only volatile fields are writable |
 | connector gate | no `connectorAccounts` → `no-connectors`; a stream without a Feishu entry → `not-installed`; only `connected` lets the switch move; `checking`/`disconnected`/the 5-second timeout/a stream throw each have their own hint; a schema missing the fields → `unsupported`; unmount aborts the account stream |
 | store contract | `getSnapshot` is stable, subscriptions can be disposed, and the semantics of touch/wake/beat and the snapshot fields |
 
-Next: `docs/configuration.md` is the reference for the 37 configuration items and common combinations.
+Next: `docs/configuration.md` is the reference for the 39 configuration items and common combinations.

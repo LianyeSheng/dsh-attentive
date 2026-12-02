@@ -270,6 +270,11 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     // announce itself, so it always falls back; the lead's choice only silences
     // a normal finish.
     const autoOutcome = outcome === 'error' || outcome === 'blocked' || outcome === 'max-tokens'
+    // Only the two outcomes the settings name may break through do-not-disturb;
+    // a truncation or an abort stays silent while the system is quiet.
+    const dndException: 'blocked' | 'error' | undefined = outcome === 'blocked'
+      ? 'blocked'
+      : outcome === 'error' ? 'error' : undefined
     state.detail = ''
     // The turn's own default, computed once: a slot the lead left out falls
     // back to it, and it carries the outcome's icon and cue.
@@ -289,7 +294,8 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       return
     }
     // A failed or blocked turn speaks even when the lead queued silence: the
-    // user has to hear about it.
+    // user has to hear about it, unless Do Not Disturb holds it back and the
+    // matching exception switch is off.
     if (queued !== undefined && !skippedByLead) {
       // The lead wrote what this turn should say; presence still decides whether
       // the user needs to hear it, and a failure is never silenced. A slot the
@@ -300,6 +306,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       notify(session, composeNotification(plan, queued, cue), {
         withSound: queued.withSound,
         ignorePresence: autoOutcome,
+        dndException,
       })
       return
     }
@@ -320,7 +327,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       record('fallback-skipped', { reason: 'children-running', session: key, outcome })
       return
     }
-    notify(session, composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })
+    notify(session, composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })
   }
 
   /**
@@ -415,7 +422,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
         title: slot(lead?.title, defaultTitle),
         body: slot(lead?.body, defaultBody),
         sound: 'attention',
-      })
+      }, { dndException: 'blocked' })
       if (session !== undefined) markAnnounced(session.id)
     } catch {
       // Observing must never break the approval waterfall.
@@ -450,7 +457,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
         title: slot(lead?.title, defaultTitle),
         body: slot(lead?.body, defaultBody),
         sound: 'attention',
-      })
+      }, { dndException: 'blocked' })
       if (session !== undefined) markAnnounced(session.id)
     } catch {
       // Observing must never break the question waterfall.

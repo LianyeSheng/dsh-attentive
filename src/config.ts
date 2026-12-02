@@ -66,7 +66,13 @@ try {
       .description('Play the reminder cue. Turning it off silences every cue while the popup, the unread mark and the Feishu copy still go out.')
       .volatile(),
     respectDnd: z.boolean().default(true)
-      .description('Skip the cue while do-not-disturb is on; the popup is still sent.')
+      .description('Suppress the whole reminder while do-not-disturb is on: no popup, no cue and no Feishu copy. The two dndNotify switches can still let blocked or failed turns through.')
+      .volatile(),
+    dndNotifyBlocked: z.boolean().default(false)
+      .description('During do-not-disturb, still notify when a turn is blocked or waits for an approval or an answer.')
+      .volatile(),
+    dndNotifyError: z.boolean().default(false)
+      .description('During do-not-disturb, still notify when a turn fails.')
       .volatile(),
     suppressWhileChildrenRun: z.boolean().default(true)
       .description('Stay silent when the lead ends a turn only to wait for its delegated workers.')
@@ -118,6 +124,10 @@ export interface Options {
   volume: number
   player: string
   respectDnd: boolean
+  /** Break through do-not-disturb for blocked turns and blocking requests. */
+  dndNotifyBlocked: boolean
+  /** Break through do-not-disturb for failed turns. */
+  dndNotifyError: boolean
   dndCommand: string
   /** Also send every delivered notification through the Feishu connector. */
   feishuSend: boolean
@@ -167,6 +177,10 @@ export const DEFAULTS: Options = {
   volume: 0.85,
   player: '',
   respectDnd: true,
+  // The two exceptions stay off, so turning do-not-disturb on mutes every
+  // reminder unless the user opts a blocked or failed turn back in.
+  dndNotifyBlocked: false,
+  dndNotifyError: false,
   dndCommand: '',
   // The connector is an extra copy of each notification, not a replacement: the
   // popup still goes out first and the two channels never wait on each other.

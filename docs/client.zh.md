@@ -109,7 +109,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | 设置 | `activityHoldMs`、`presenceWindowMs` | 两个 range 滑块，显示单位都是秒 |
 | 设置 | `volume` | 百分比滑块；右侧的喇叭按钮开关 `soundEnabled`，静音时滑块禁用 |
 | 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
-| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun` | 六个开关，顺序即数组顺序 |
+| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun` | 八个开关，顺序即数组顺序 |
 | 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
 
 - 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
@@ -134,7 +134,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 `panel.display(field)` 的优先级固定为：`pending` → 浏览器配置引用（`config[field].get()`，Host 推送的最新值）→ `describe` 返回的 `value` → schema 默认值 → 文件内 `FALLBACKS`。这解释了为什么面板改完不重载也能立刻看到值：写入成功后 Host 会把新值通过 config 引用推回来，`display` 直接读引用，而不是等下一次 `describe`。
 
-可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 14 个；`describe` 的 schema 就是这 14 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
+可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 16 个；`describe` 的 schema 就是这 16 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
 
 ## 6. 连接器分组的门控
 
@@ -200,10 +200,10 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | heartbeat | 可见/聚焦/活动三条同时满足才 mark；hold 过期停 mark；hold 值每拍现读；无主视图 Session 不 mark；mark 的 payload 是 acknowledge |
 | listeners | 八个事件的 target/type/passive/capture 与代码一致；清理函数移除计时器与全部监听器 |
 | panel subject | 非本插件的 subject 返回 `null`；未打开详情页不 `describe` |
-| panel controls | 四组 section 的标题与语言切换；14 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
+| panel controls | 四组 section 的标题与语言切换；16 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
 | settings write | 开关/语言分段写入带 revision；冲突重新 describe 后重试一次；返回的新 revision 供下一次写入；`ctx.get` 暴露命名空间也可写 |
 | settings absent | 无设置服务时控件禁用并提示，心跳照常；找不到命名空间同样降级；只有 volatile 字段可改 |
 | connector gate | 无 `connectorAccounts` → `no-connectors`；有流但无飞书条目 → `not-installed`；`connected` 才让开关可动；`checking`/`disconnected`/5 秒超时/流抛错各有提示；schema 缺字段 → `unsupported`；卸载 abort 账号流 |
 | store contract | `getSnapshot` 稳定、订阅可退订、touch/wake/beat 的语义与快照字段 |
 
-下一份：`docs/configuration.md` 是 37 项配置与常见组合的参考。
+下一份：`docs/configuration.md` 是 39 项配置与常见组合的参考。

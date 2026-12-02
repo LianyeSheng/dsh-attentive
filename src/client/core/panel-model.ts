@@ -97,6 +97,8 @@ export const FALLBACKS: Readonly<Record<string, unknown>> = {
   notifyOnAttention: true,
   notifyOnAborted: false,
   respectDnd: true,
+  dndNotifyBlocked: false,
+  dndNotifyError: false,
   suppressWhileChildrenRun: true,
   debugPresence: false,
   feishuSend: false,
@@ -110,6 +112,8 @@ export const NOTIFICATION_FIELDS: readonly string[] = [
   'notifyOnAttention',
   'notifyOnAborted',
   'respectDnd',
+  'dndNotifyBlocked',
+  'dndNotifyError',
   'suppressWhileChildrenRun',
 ]
 

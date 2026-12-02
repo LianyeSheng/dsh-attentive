@@ -17,9 +17,9 @@ Convention: the signatures below are taken from the implementation, and the valu
 
 ## `config.ts`
 
-- **Responsibility**: define the 37 options and their defaults; parse the loader row's hand-written `config` tolerantly into a complete `Options`; dereference volatile fields; provide the latest snapshot for each decision; declare the schema of the settings form.
+- **Responsibility**: define the 39 options and their defaults; parse the loader row's hand-written `config` tolerantly into a complete `Options`; dereference volatile fields; provide the latest snapshot for each decision; declare the schema of the settings form.
 - **Public interface**:
-  - `interface Options` (37 fields), `const DEFAULTS: Options`.
+  - `interface Options` (39 fields), `const DEFAULTS: Options`.
   - `resolveOptions(config: unknown): Options`.
   - `interface OptionSource { current(): Options }`, `createOptionSource(config: unknown): OptionSource`.
   - `Config: unknown` (the schemastery object; `undefined` when DSH is not installed).
@@ -28,7 +28,7 @@ Convention: the signatures below are taken from the implementation, and the valu
   - There are only three type rules: a boolean must be strictly boolean; a number must satisfy `Number.isFinite(value) && value >= 0`; a string must be strictly a string. Everything else falls back to the default. `null`, an array and a non-object config all mean "all defaults".
   - `dereference(raw)`: when the value is an object whose `get` is a function, call `get()` with that object as `this`; a throw counts as `undefined` (and then falls back to the default); an object without `get` is returned as is and then usually falls back on a type mismatch.
   - No schema-level validation: hand-written values such as `presenceWindowMs: 20` and `language: 'fr'` pass parsing (the former is 20 ms inside presence, the latter is equivalent to auto inside `resolveLocale`). The schema's `min/max/union` constrain only what the settings page writes.
-  - `Config` declares only the 14 volatile fields (including `feishuSend` and `feishuTarget`), all carrying `.default(...)` and `.volatile()`; without schemastery `Config` stays `undefined` and activation proceeds as usual.
+  - `Config` declares only the 16 volatile fields (including `feishuSend` and `feishuTarget`), all carrying `.default(...)` and `.volatile()`; without schemastery `Config` stays `undefined` and activation proceeds as usual.
   - `createOptionSource` caches nothing: `current()` reruns `resolveOptions` every time, so once a volatile reference is rewritten in place, the next decision sees the new value immediately.
   - schemastery is resolved through `createRequire(process.argv[1] ?? import.meta.url)` from the Host entry, not through a static import.
 - **Failure modes**: any malformed field shape falls back to the default, so activation never fails because of config; a throwing `get()` on a volatile reference loses only that field; without a DSH installation there is simply no settings form.
@@ -80,32 +80,34 @@ Convention: the signatures below are taken from the implementation, and the valu
   3. `plan = planNotification(...)` (`null` when the outcome switches are not satisfied).
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`, return.
   5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`, return.
-  6. `queued !== undefined && !queued.skip` → `queued-send`; `cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`; `notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`, return.
+  6. `queued !== undefined && !queued.skip` → `queued-send`; `cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`; `notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome, dndException })`, return.
   7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`, return.
   8. `plan === null` → return (the outcome switches decide on silence).
   9. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`, return.
-  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
-- **Where `autoOutcome` draws the line**: `error/blocked/max-tokens` skip the lead's `skip`, skip the presence gate, skip `children-running` and skip the `announced` interception; they still obey their own outcome switches, though — with `notifyOnError: false` `plan === null` and the automatic fallback stays silent at step 8. If the queue holds a non-skip message at that point, step 6 sends it first (with `levelCue`). `aborted` is **not** an `autoOutcome`, so presence, `children-running`, `skip` and `announced` all apply to it.
+  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`.
+- **The do-not-disturb exception rides with the outcome**: steps 6 and 10 pass `dndException = blocked | error | undefined` (`blocked` for a blocked turn, `error` for a failed one, `undefined` for completed/max-tokens/aborted). `observeApproval` and `observeQuestion` pass `blocked`, because the user is blocked on the request. `delivery` turns that into a bypass only when the matching `dndNotifyBlocked`/`dndNotifyError` switch is on.
+- **Where `autoOutcome` draws the line**: `error/blocked/max-tokens` skip the lead's `skip`, skip the presence gate, skip `children-running` and skip the `announced` interception; they still obey their own outcome switches, though — with `notifyOnError: false` `plan === null` and the automatic fallback stays silent at step 8. They also still obey Do Not Disturb: with `respectDnd: true` and the system quiet, the delivery gate suppresses them unless their exception switch is on. If the queue holds a non-skip message at that point, step 6 sends it first (with `levelCue`). `aborted` is **not** an `autoOutcome`, so presence, `children-running`, `skip` and `announced` all apply to it.
 - **Four examples of `seq` and `announced`**: with no queue, an approval stamps `N`, and at the end of the turn `queued` is `undefined` with `announced = N` → step 7 stays silent; a queue entry with `seq = N` stamped `N` by the approval → step 5 stays silent; a decision with `seq = N+1` written after the approval → step 5 does not hold and step 6 sends; an approval request without `agent.session` neither takes the queue nor stamps it, and the end of the turn proceeds as usual.
 - **Failure modes**: a throwing `sessionTitle` loses only the title; the observer functions never throw; an approval without `agent/session` uses `FALLBACK_TITLE` and neither consumes nor stamps; `turns`, `pending`, `calls` and `announcedAt` are released only on `session/disposed` or lifecycle cleanup, so the number of Sessions bounds memory in a long-lived profile.
-- **Where it is tested**: the vast majority of the `test/plugin.test.js` cases (75) cover it indirectly through `activate`/`apply`: queues/slots, plan A, presence, the global sound switch, children, live fields, title fallback, the reminder switch and the Feishu channel wiring. `turn.ts` is not among the public exports of `index.ts`, so it has no direct unit test.
+- **Where it is tested**: the vast majority of the `test/plugin.test.js` cases (86) cover it indirectly through `activate`/`apply`: queues/slots, plan A, presence, the global sound switch, children, live fields, title fallback, the reminder switch and the Feishu channel wiring. `turn.ts` is not among the public exports of `index.ts`, so it has no direct unit test.
 
 ## `delivery.ts`
 
-- **Responsibility**: the plugin's only delivery entry. One call completes the presence gate, assembles the platform request, spawns the notification, plays the cue under the DND policy, hands the same text to the connector when needed and writes the debug log; upper modules only compose text and never touch a process.
+- **Responsibility**: the plugin's only delivery entry. One call completes the presence gate, decides whether Do Not Disturb suppresses the whole reminder (or an exception lets it through), assembles the platform request, spawns the notification, plays the cue, hands the same text to the connector when needed and writes the debug log; upper modules only compose text and never touch a process.
 - **Public interface**:
   - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`.
-  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`.
+  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean; dndException?: 'blocked' | 'error' }`.
   - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`.
   - `Delivery { notify; dispose() }`, `createDelivery(deps)`, `createRecorder(file): Recorder`; `deps.connector?: Connector`.
 - **Key invariants**:
   - `notify` returns immediately when `initial.enabled === false` or `notification === null`; `enabled` is the snapshot taken at creation.
   - The presence gate runs only when there is a session and `ignorePresence !== true`; a suppressed notification records `presence-watching`. `ignorePresence` is passed only by `turn.ts`, for `autoOutcome`.
+  - After the presence gate, `notify` asks `dndActive()` and defers the actual send until the probe answers. With DND on and no matching exception, it records `dnd-skipped` and sends nothing at all — no popup, no cue, no Feishu copy. With `dndException` matching `dndNotifyBlocked` or `dndNotifyError`, it records `dnd-bypassed` and delivers normally. A probe failure is fail-open (`on: false`), and `respectDnd: false` bypasses the probe entirely.
   - `send` cleans the title once more with `plainText` and leaves the body as it is (compose already flattened it); the icon is chosen by `notification.sound`; `appName`, `urgency` and `timeoutMs` use the snapshot taken at creation. It then calls `sendViaConnector(message)` first and spawns the desktop notification afterwards; the connector is not awaited and does not affect the desktop path.
   - `sendViaConnector` reads `feishuSend` and `feishuTarget` fresh on every delivery; a falsy `feishuSend` returns immediately, and a missing `connector` records `connector-skipped / connector not wired`. The text comes from `connectorText(title, body)`; the connector Promise's `ok/unsupported/failure/reject` outcomes record `connector-sent`/`connector-skipped`/`connector-failed` respectively, and an exception never escapes.
-  - Cue and notification run in parallel: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; that gate reads `soundEnabled` fresh and records `sound-skipped / muted` without probing DND, then honours `respectDnd`; when `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
+  - Cue and notification run in parallel inside `send`: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; that gate only reads `soundEnabled` fresh and records `sound-skipped / muted` when off. Do Not Disturb is already decided for the whole reminder, so a notification that reaches `send` is cleared to play its cue. When `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
   - `respectDnd` is read fresh every time; the DND probe caches for 2 seconds and concurrent requests share the same in-flight Promise; a failed probe is treated as "not enabled" (fail open), and `dnd-probe-failed` is recorded only when `probe` is non-empty.
-  - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/connector-sent/connector-skipped/connector-failed`.
+  - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/dnd-skipped/dnd-bypassed/connector-sent/connector-skipped/connector-failed`.
   - In the notification result `code === undefined` counts as "the platform never started at all" and records `failed`; everything else (including a non-zero code) records `sent`, with `code/signal/stderr` recorded as is. Note that the three platforms differ in their `delivered` detail: Linux omits `code` when spawn fails, while macOS/Windows carry `code: null`, so on those two a spawn failure lands as `sent` (`code: null`) — an actual behavior worth knowing when reading the logs.
 - **Failure modes**: `backend.notify` throwing synchronously → `spawn-failed`; a rejected Promise → `failed`; a cue spawn/play failure affects only the sound; an unavailable connector records one `connector-skipped` line and neither resends nor silences the desktop notification; when the log file is not writable, `appendFile(...).catch(() => {})` swallows it silently.
 - **Where it is tested**: the send/sound/DND/presence/volume/disabled cases in `test/plugin.test.js` (including the global sound switch), plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
@@ -269,8 +271,10 @@ When `debugLog` is non-empty, `createRecorder` appends one JSON line to the file
 | `sound-played` | `file`, `code`, `signal` | The sound command succeeded |
 | `sound-failed` | `file`, `error` | The sound command failed or rejected |
 | `sound-spawn-failed` | `file`, `error` | Spawning the player threw synchronously |
-| `sound-skipped` | `reason` (`busy`/`dnd`), `cue` | The previous cue is still playing, or DND is in effect |
+| `sound-skipped` | `reason` (`busy`/`muted`), `cue` | The previous cue is still playing, or the user muted every cue |
 | `dnd-probe-failed` | `command`, optional `code` or `error` | The DND probe cannot answer (fail open) |
+| `dnd-skipped` | `outcome` (`blocked`/`error`/`null`) | Do Not Disturb suppressed the whole reminder |
+| `dnd-bypassed` | `outcome` (`blocked`/`error`) | The matching exception switch let the reminder through Do Not Disturb |
 | `presence-watching` | `session` | The user is watching, so presence suppressed the notification |
 | `connector-probe` | `connector`, `ready`, optional `reason` | One real result of the Feishu account probe |
 | `connector-sent` | `connector`, `code`, `detail` | The Feishu channel accepted a message |
