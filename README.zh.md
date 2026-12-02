@@ -48,24 +48,23 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 把下面的文本发送给 DSH：
 
-> 请把 dsh-attentive 装进当前 profile：从 github:LianyeSheng/dsh-attentive 安装这个插件，允许它执行 prepare 构建脚本，装好后重启 DSH 并刷新页面。
-
-DSH 会先请你确认构建脚本权限；只在你信任这个仓库时同意。
+> 请把 dsh-attentive 装进当前 profile：从 npm 安装 `dsh-attentive`，装好后重启 DSH 并刷新页面。如果所在地区访问 npm 官方源较慢或无法直连，先配置当地镜像（例如 `https://registry.npmmirror.com`）。
 
 ### 用 dsh 指令安装
 
-先预授权这个提交的构建脚本，再按同一个提交安装：
+直接安装已发布包：
 
 ```sh
-sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
-key="dsh-attentive@https://codeload.github.com/LianyeSheng/dsh-attentive/tar.gz/$sha"
-mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/web -y
-dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
+dsh plugin --profile web add dsh-attentive
 ```
 
-把 `web` 换成你实际使用的 profile 名。若 pnpm 提示键不匹配，它会把确切的键打印出来，换成那个即可。不想授予构建权限，就按下面的方式自己构建检出目录。
+把 `web` 换成你实际使用的 profile 名。如果官方源较慢或无法直连，可以只为这次安装指定镜像：
 
-### 从源码构建安装
+```sh
+PNPM_CONFIG_REGISTRY=https://registry.npmmirror.com dsh plugin --profile web add dsh-attentive
+```
+
+### 从源码构建安装（开发用）
 
 从 GitHub 克隆到本地安装。需要 Git、Node 22 或更新版本，以及 pnpm：
 

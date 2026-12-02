@@ -48,24 +48,27 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 Send this to DSH:
 
-> Install the dsh-attentive plugin into the current profile: add it as a git dependency from github:LianyeSheng/dsh-attentive, approve the package's build script, then restart DSH and refresh the page when it is done.
+> Install the dsh-attentive plugin into the current profile from npm: add `dsh-attentive`, then restart DSH and refresh the page when it is done. If npm is slow or cannot be reached in your region, configure a local npm mirror (for example `https://registry.npmmirror.com`) first.
 
-DSH asks you to approve the build script first; only agree if you trust this repository.
+DSH installs the published package; the npm tarball already contains `dist/`, so no build-script approval is needed.
 
 ### With the dsh CLI
 
-Pre-approve the build script for the resolved commit, then install that same commit:
+Install the published package directly:
 
 ```sh
-sha=$(git ls-remote https://github.com/LianyeSheng/dsh-attentive.git HEAD | cut -f1)
-key="dsh-attentive@https://codeload.github.com/LianyeSheng/dsh-attentive/tar.gz/$sha"
-mkdir -p ~/.dsh/profiles/web && pnpm approve-builds "$key" -C ~/.dsh/profiles/web -y
-dsh plugin --profile web add "github:LianyeSheng/dsh-attentive#$sha"
+dsh plugin --profile web add dsh-attentive
 ```
 
-Replace `web` with the profile you use. If pnpm reports a key mismatch, it prints the exact key to use — swap that in. If you would rather not grant build permission, build the checkout yourself as described below.
+Replace `web` with the profile you use. If the official registry is slow or blocked in your region, point pnpm at a mirror for this install:
 
-### From a source checkout
+```sh
+PNPM_CONFIG_REGISTRY=https://registry.npmmirror.com dsh plugin --profile web add dsh-attentive
+```
+
+The one-off environment variable leaves your global registry unchanged. To make the mirror permanent, run `pnpm config set registry https://registry.npmmirror.com` instead.
+
+### From a source checkout (development)
 
 Clone the repository from GitHub and install it locally. Requires Git, Node 22 or newer and pnpm:
 
