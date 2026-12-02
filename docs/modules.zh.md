@@ -36,15 +36,16 @@
 
 ## `turn.ts`
 
-- **职责**：维护每个 Session 的回合状态（首个 prompt 作为标题回退、最后助手文本作为正文、回合开始时间）；保存 lead 通过 `notify` 工具排队的决定；在 `turn/end` 按固定顺序做通知决策；在审批/提问中途观察并打出“已提醒”标记。
+- **职责**：维护每个 Session 的回合状态（首个 prompt 作为标题回退、最后助手文本作为正文）；保存 lead 通过 `notify` 工具排队的决定；在 `turn/end` 按固定顺序做通知决策；在审批/提问中途观察并打出“已提醒”标记。
 - **对外接口**：
-  - `TurnState { label, detail, startedAt }`。
+  - `TurnState { label, detail }`。
   - `PendingDecision { skip?: true; title?; body?; level?; withSound?; seq? }`。
-  - `TurnQueue { setPending(agentId, decision); hasPending(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`。
+  - `PendingWrite { call; previous? }` —— `setPending` 返回的写入结果，带被替换的决定。
+  - `TurnQueue { setPending(agentId, decision): PendingWrite; hasPending(sessionId); stepsInTurn(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`。
   - `TurnTracker extends TurnQueue`，另有 `stateFor(session)`、`sessionTitleOf(session, state, active?)`、`handleEvent(session, event)`、`observeApproval(request?)`、`observeQuestion(request?)`、`forget(session)`、`clear()`。
   - `createTurnTracker({ ctx, options, record, notify })`。
 - **关键不变式**：
-  - `turns` 以 **Session 对象身份**为键（`Map<Session, TurnState>`），队列和标记以 `String(session.id)` 为键。Host 必须为同一 Session 传入稳定的对象，否则 `startedAt/detail` 会分叉；测试里始终复用同一个 `session` 对象。
+  - `turns` 以 **Session 对象身份**为键（`Map<Session, TurnState>`），队列和标记以 `String(session.id)` 为键。Host 必须为同一 Session 传入稳定的对象，否则 `label/detail` 会分叉；测试里始终复用同一个 `session` 对象。
   - `handleEvent` 入口先检查 `activation.enabled`，再检查 `activation.leadOnly && session.header.origin === 'subagent'`；这两项在 tracker 创建时快照（即插件激活时），不随 volatile 变化。
   - `user/message`：只在 `label === ''` 时写入 `textOf(content)`；`assistant/message`：`oneLine(text) !== ''` 时覆盖 `detail`，所以永远保留最后一条非空助手文本。
   - 事件表固定为四种，其它 `event.type` 被忽略：
@@ -53,7 +54,7 @@
 | --- | --- | --- |
 | `user/message` | `event.data.content` | 首个非空 prompt 存为 `state.label` |
 | `assistant/message` | `event.data.message.content` | 最后一个非空文本存为 `state.detail` |
-| `turn/start` | 无 | `startedAt = Date.now()`；清空该 Session 的队列与 `announcedAt` |
+| `turn/start` | 无 | 清空该 Session 的队列与 `announcedAt` |
 | `turn/end` | `event.data.reason` | 进入 `endTurn`，消费状态并清理 |
 
   - 审批与提问共享同一套默认槽位，但正文来源不同：
@@ -64,7 +65,7 @@
 | `user-questions/request` | 同上 | 第一条 `questions[0].question`，空则 `text.questionFallback` | 同上 |
 
   两者都把 cue 固定为 `attention`，并在 `notify` 之后对存在的 Session 调 `markAnnounced`。
-  - `turn/start` 设 `startedAt = Date.now()`，并清空该 Session 的 `pending` 与 `announcedAt`；`turn/end` 由 `endTurn` 消费状态并清理。
+  - `turn/start` 清空该 Session 的 `pending` 与 `announcedAt`；`turn/end` 由 `endTurn` 消费状态并清理。
   - `setPending` 先 `writeSeq += 1`，再把 `{...decision, seq: writeSeq}` 放入；调用方不能伪造更新的序号。同一 Session 的旧决定被覆盖（每回合只保留最新一条）。
   - `markAnnounced(id)` 记录的是**当时的 `writeSeq`**，不是刚被消费的那条决定的 `seq`；因此“审批后新写的决定”（`seq > announced`）可被区分出来，而被审批消费掉的旧决定满足 `seq <= announced`。
   - `announcedAt` 在 `turn/start`、`turn/end`、`forget`、`clear` 都会清除；`wasAnnounced` 只在当前回合内为真。
@@ -74,21 +75,20 @@
   - `slot(value, fallback)`：lead 的槽位先 `plainText(oneLine())`，空串用默认；审批 cue 固定 `attention`，与 lead 的 `level` 无关。
   - 审批的 reason 按当前语言取：`locale === 'zh'` 用 `displayReason.zh ?? .en ?? reason`，否则 `en ?? zh ?? reason`；正文用 `text.approval({tool, reason}) || text.approvalFallback`。提问取第一条 `questions[0].question`，空则 `questionFallback`。
 - **`endTurn` 的决策顺序**（与代码一致，与文件头注释的概述顺序不同）：
-  1. `active = options.current()`、`resolveLanguage` + `notificationText(locale)`、`elapsedMs`（`startedAt === 0` → `Infinity`）、`snapshot`。
-  2. 取 `queued = takePending(key)`、`announced = announcedAt.get(key)` 并删除标记；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail/startedAt`。
+  1. `active = options.current()`、`resolveLanguage` + `notificationText(locale)`、`snapshot`。
+  2. 取 `queued = takePending(key)`、`announced = announcedAt.get(key)` 并删除标记；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail`。
   3. `plan = planNotification(...)`（结果开关不满足时为 `null`）。
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`，返回。
   5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`，返回。
   6. `queued !== undefined && !queued.skip` → `queued-send`；`cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`；`notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`，返回。
   7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`，返回。
   8. `plan === null` → 返回（结果开关决定静默）。
-  9. `!autoOutcome && elapsedMs < active.minTurnMs` → 返回。
-  10. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`，返回。
-  11. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
-- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `minTurnMs`、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`minTurnMs`、`children-running`、`skip`、`announced` 都适用。
+  9. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`，返回。
+  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
+- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`children-running`、`skip`、`announced` 都适用。
 - **`seq` 与 `announced` 的四个例子**：没有队列时被审批打标 `N`，回合末 `queued` 为 `undefined`、`announced = N` → 步骤 7 静默；队列 `seq = N` 被审批打标 `N` → 步骤 5 静默；审批后又写一条 `seq = N+1` → 步骤 5 不成立、步骤 6 发送；审批请求没有 `agent.session` 时不取队列也不打标，回合末照常。
-- **失败模式**：`sessionTitle` 抛错只损失标题；观察函数从不抛；没有 `agent/session` 的审批用 `FALLBACK_TITLE` 且不消费/不打标；`turns`、`pending`、`announcedAt` 只在 `session/disposed` 或生命周期清理时释放，长 profile 里 Session 数量决定内存上限。
-- **被测在哪**：`test/plugin.test.js` 的绝大多数用例（68 项）走 `activate`/`apply` 间接覆盖：队列/槽位、方案 A、presence、`minTurnMs`、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
+- **失败模式**：`sessionTitle` 抛错只损失标题；观察函数从不抛；没有 `agent/session` 的审批用 `FALLBACK_TITLE` 且不消费/不打标；`turns`、`pending`、`calls`、`announcedAt` 只在 `session/disposed` 或生命周期清理时释放，长 profile 里 Session 数量决定内存上限。
+- **被测在哪**：`test/plugin.test.js` 的绝大多数用例（75 项）走 `activate`/`apply` 间接覆盖：队列/槽位、重复调用回执、方案 A、presence、声音开关、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
 
 ## `delivery.ts`
 
@@ -103,12 +103,12 @@
   - presence 门禁只在“有 session 且 `ignorePresence !== true`”时执行；被拦下记 `presence-watching`。`ignorePresence` 只由 `turn.ts` 对 `autoOutcome` 传入。
   - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由 `notification.sound` 选；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
   - `sendViaConnector` 每投递现读 `feishuSend` 与 `feishuTarget`；`feishuSend` 为假直接返回，`connector` 缺失记 `connector-skipped / connector not wired`。文本由 `connectorText(title, body)` 生成；连接器 Promise 的 `ok/unsupported/失败/reject` 分别记 `connector-sent`/`connector-skipped`/`connector-failed`，从不让异常逃出。
-  - cue 与通知并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
+  - cue 与通知并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；这道门先现读 `soundEnabled`，关闭时记 `sound-skipped / muted` 且不探测勿扰，再判断 `respectDnd`；`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
   - `respectDnd` 每次现读；DND 探测 2 秒缓存、并发请求共享同一个 in-flight Promise；探测失败按“未开启”处理（失败开放），只有 `probe` 非空才记 `dnd-probe-failed`。
   - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/connector-sent/connector-skipped/connector-failed`。
   - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
 - **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
-- **被测在哪**：`test/plugin.test.js` 的发送/音效/勿扰/presence/volume/disabled 用例，加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
+- **被测在哪**：`test/plugin.test.js` 的发送/音效/勿扰/presence/volume/disabled 用例（含全局声音开关），加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
 
 ## `presence.ts`
 
@@ -128,7 +128,7 @@
 - **对外接口**：
   - `NOTIFY_GUIDANCE`、`DECISION_REMINDER`（英文字符串常量，示例也是英文）。
   - `registerNotifyTool(ctx, options, turns)`、`registerMemberMasks(ctx, options, record)`、`registerGuidance(ctx, options, turns)`。
-  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`、`ToolDefinition`。
+  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound?; call?; previous? }`、`ToolDefinition`。
 - **关键不变式**：
   - 只有 `options.tool` 为真才注册工具。输入规则：`title` 超过 120 个码点直接抛错（`Array.from` 计数）；`body` `slice(0, 500)`；`level` 必须是 `LEVELS` 的键，否则默认 `success`；`sound !== false` 才播放；`skip: true` 优先。
 
@@ -141,9 +141,10 @@
 | `sound` | boolean | 只有显式 `false` 静音；默认 `true` |
 
   - 入队键是 `exec.agent.id`，不是 session id；没有 `exec.agent` 时照样返回工具结果但不入队（测试里通过 `{ agent: { id: 's1' } }` 入队）。
+  - 重复调用是后写覆盖：`setPending` 覆盖仍待发的决定并返回 `{ call, previous }`；工具回执写明本轮第几次调用，若替换的是消息，带上它的标题与内容（替换的是 `skip` 时单独说明）。`turn/start` 与 `turn/end` 重置调用计数。
   - 工具的 `render` 用注册时捕获的 `options` 调 `resolveLanguage`，再 `notificationText(locale)`。因为 `language` 是 volatile，这里有一个已知例外：详情页改语言后，弹窗和面板立刻变，但工具在 transcript 里的回执要等插件重载。
   - 成员摘除仅在 `leadOnly` 为真时启用：`agent/created`（`{ global: true }`）对 `origin === 'subagent'` 的 agent 调 `agent.ctx.tools.restrict({ deny: ['notify'] })`；`agent/disposed` 释放对应的 disposer；激活时已存在的成员立即补摘；`ctx.tools.guard` 拒绝成员对 `notify` 的残留调用，错误码 `NOTIFY_LEAD_ONLY`。
-  - 指导语只在 `guidance && tool` 时注册（任一项为 false 都没有）：`systemPrompt.section` 的 `order` 是 3200，`systemPrompt.context` 的 `order` 是 130；两者对 `origin === 'subagent'` 的 Session 返回空串。提醒在 `hasPending(session.id) || wasAnnounced(session.id)` 时返回空串。
+  - 指导语只在 `guidance && tool` 时注册（任一项为 false 都没有）：`systemPrompt.section` 的 `order` 是 3200，`systemPrompt.context` 的 `order` 是 130；两者对 `origin === 'subagent'` 的 Session 返回空串。提醒在 `hasPending(session.id) || wasAnnounced(session.id)` 时返回空串，并且每四个请求才出现一次（`stepsInTurn % 4`）。
 - **失败模式**：`agent.ctx` 缺失导致 `restrict` 抛错 → 记 `tool-hide-failed`，不影响激活；guard 只在工具也开启时注册；工具关闭时指导语一并消失（这是代码行为，与“guidance 独立”的直觉相反）。
 - **被测在哪**：`test/plugin.test.js` 的工具入队、槽位、成员摘除、guard、指导语、提醒停止/恢复；`test/notify.test.js` 的 `NOTIFY_GUIDANCE`/`DECISION_REMINDER` 文本断言。
 

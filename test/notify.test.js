@@ -80,14 +80,14 @@ test('resolveOptions keeps defaults and ignores malformed overrides', () => {
   assert.deepEqual(resolveOptions(null), DEFAULTS)
   const options = resolveOptions({
     enabled: false,
-    minTurnMs: 1500,
+    soundEnabled: false,
     titleCompleted: '搞定',
     notifyOnError: 'yes',
     detailMaxChars: -3,
     unknownKey: 1,
   })
   assert.equal(options.enabled, false)
-  assert.equal(options.minTurnMs, 1500)
+  assert.equal(options.soundEnabled, false)
   assert.equal(options.titleCompleted, '搞定')
   assert.equal(options.notifyOnError, true, 'non-boolean override falls back')
   assert.equal(options.detailMaxChars, DEFAULTS.detailMaxChars, 'negative override falls back')
@@ -282,6 +282,7 @@ test('the first player on PATH wins and an empty PATH is safe', () => {
 
 test('the shipped default volume is 85% of full scale', () => {
   assert.equal(DEFAULTS.volume, 0.85)
+  assert.equal(DEFAULTS.soundEnabled, true, 'cue sound ships on')
   assert.deepEqual(playerArgs('paplay', '/s.ogg', DEFAULTS.volume), ['--volume=55706', '/s.ogg'])
   assert.equal(playerArgs('ffplay', '/s.ogg', DEFAULTS.volume)[5], '85')
 })
@@ -293,8 +294,8 @@ test('the presence setting is a client heartbeat window, not a grace period', ()
   assert.equal(resolveOptions({ presenceWindowMs: -1 }).presenceWindowMs, 1500, 'a negative window falls back')
 })
 
-test('the activity hold window is a client-only setting with a 30 s default', () => {
-  assert.equal(DEFAULTS.activityHoldMs, 30000, 'the browser half holds "watching" for 30 s by default')
+test('the activity hold window is a client-only setting with a 6 s default', () => {
+  assert.equal(DEFAULTS.activityHoldMs, 6000, 'the browser half holds "watching" for 6 s by default')
   // `Config` is undefined under bare `node --test` (no DSH installation), so the
   // schema is not asserted here. On the Host a volatile field arrives as a
   // reference object, not a number: resolveOptions must follow it to the live
@@ -406,13 +407,19 @@ test('each slot keeps its default unless the lead writes one', () => {
 test('the standing guidance demands a per-turn decision', () => {
   assert.match(NOTIFY_GUIDANCE, /Every turn ends with a notification decision/)
   assert.match(NOTIFY_GUIDANCE, /skip: true/)
+  assert.match(NOTIFY_GUIDANCE, /one desktop popup/)
   assert.match(DECISION_REMINDER, /Notification decision pending/)
-  assert.match(DECISION_REMINDER, /skip: true/)
+  assert.match(DECISION_REMINDER, /call `notify` with the result/)
 })
 
-test('the guidance demands a one-sentence body that starts with the next action', () => {
-  assert.match(NOTIFY_GUIDANCE, /Start the body with what the user must do next/)
-  assert.match(NOTIFY_GUIDANCE, /the popup is a small bubble/)
-  assert.match(NOTIFY_GUIDANCE, /One sentence is best, never more than two/)
-  assert.match(DECISION_REMINDER, /one sentence, starting with the user's next action/)
+test('the guidance tells the model to call every turn, not to judge', () => {
+  assert.match(NOTIFY_GUIDANCE, /call it\s+every turn/)
+  assert.match(NOTIFY_GUIDANCE, /presence detection decide/)
+  assert.match(NOTIFY_GUIDANCE, /How: call it once per turn/)
+  assert.match(NOTIFY_GUIDANCE, /a repeat call replaces the previous one/)
+  assert.match(NOTIFY_GUIDANCE, /the user's next action/)
+  assert.match(NOTIFY_GUIDANCE, /one short sentence/)
+  assert.ok(NOTIFY_GUIDANCE.length < 1000, 'the guidance stays a short when/how note')
+  assert.match(DECISION_REMINDER, /before your final answer/)
+  assert.ok(DECISION_REMINDER.length < 120, 'the reminder stays one short line')
 })

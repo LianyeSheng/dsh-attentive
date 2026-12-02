@@ -36,15 +36,16 @@ Convention: the signatures below are taken from the implementation, and the valu
 
 ## `turn.ts`
 
-- **Responsibility**: maintain each Session's turn state (the first prompt as the title fallback, the last assistant text as the body, the turn start time); hold the decisions the lead queues through the `notify` tool; make the notification decision at `turn/end` in a fixed order; observe approvals and questions mid-turn and stamp the "already reminded" mark.
+- **Responsibility**: maintain each Session's turn state (the first prompt as the title fallback, the last assistant text as the body); hold the decisions the lead queues through the `notify` tool; make the notification decision at `turn/end` in a fixed order; observe approvals and questions mid-turn and stamp the "already reminded" mark.
 - **Public interface**:
-  - `TurnState { label, detail, startedAt }`.
+  - `TurnState { label, detail }`.
   - `PendingDecision { skip?: true; title?; body?; level?; withSound?; seq? }`.
-  - `TurnQueue { setPending(agentId, decision); hasPending(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`.
+  - `PendingWrite { call; previous? }` — what `setPending` reports about the write it replaced.
+  - `TurnQueue { setPending(agentId, decision): PendingWrite; hasPending(sessionId); stepsInTurn(sessionId); takePending(sessionId); wasAnnounced(sessionId) }`.
   - `TurnTracker extends TurnQueue`, plus `stateFor(session)`, `sessionTitleOf(session, state, active?)`, `handleEvent(session, event)`, `observeApproval(request?)`, `observeQuestion(request?)`, `forget(session)`, `clear()`.
   - `createTurnTracker({ ctx, options, record, notify })`.
 - **Key invariants**:
-  - `turns` is keyed by **Session object identity** (`Map<Session, TurnState>`), while queues and marks are keyed by `String(session.id)`. The Host must pass a stable object for the same Session, otherwise `startedAt/detail` drift apart; tests always reuse the same `session` object.
+  - `turns` is keyed by **Session object identity** (`Map<Session, TurnState>`), while queues and marks are keyed by `String(session.id)`. The Host must pass a stable object for the same Session, otherwise `label/detail` drift apart; tests always reuse the same `session` object.
   - `handleEvent` checks `activation.enabled` first and then `activation.leadOnly && session.header.origin === 'subagent'`; both are snapshotted when the tracker is created (that is, when the plugin activates) and do not follow volatile changes.
   - `user/message`: writes `textOf(content)` only when `label === ''`; `assistant/message`: overwrites `detail` when `oneLine(text) !== ''`, so the last non-empty assistant text is always kept.
   - The event table is fixed to four kinds; every other `event.type` is ignored:
@@ -53,7 +54,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 | --- | --- | --- |
 | `user/message` | `event.data.content` | The first non-empty prompt is stored as `state.label` |
 | `assistant/message` | `event.data.message.content` | The last non-empty text is stored as `state.detail` |
-| `turn/start` | none | `startedAt = Date.now()`; clears this Session's queue and `announcedAt` |
+| `turn/start` | none | Clears this Session's queue and `announcedAt` |
 | `turn/end` | `event.data.reason` | Enters `endTurn`, consumes the state and cleans up |
 
   - Approvals and questions share the same default slots, but the body sources differ:
@@ -64,7 +65,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 | `user-questions/request` | same as above | The first `questions[0].question`, `text.questionFallback` when empty | same as above |
 
   Both fix the cue to `attention` and, after `notify`, call `markAnnounced` on the Session when one exists.
-  - `turn/start` sets `startedAt = Date.now()` and clears this Session's `pending` and `announcedAt`; at `turn/end`, `endTurn` consumes the state and cleans up.
+  - `turn/start` clears this Session's `pending` and `announcedAt`; at `turn/end`, `endTurn` consumes the state and cleans up.
   - `setPending` runs `writeSeq += 1` first and then stores `{...decision, seq: writeSeq}`; a caller cannot forge a newer sequence number. An older decision for the same Session is overwritten (only the latest one is kept per turn).
   - `markAnnounced(id)` records the **`writeSeq` of that moment**, not the `seq` of the decision just consumed; as a result a "decision written after the approval" (`seq > announced`) can be told apart, while an old decision consumed by the approval satisfies `seq <= announced`.
   - `announcedAt` is cleared on `turn/start`, `turn/end`, `forget` and `clear`; `wasAnnounced` is true only within the current turn.
@@ -74,21 +75,20 @@ Convention: the signatures below are taken from the implementation, and the valu
   - `slot(value, fallback)`: the lead's slot goes through `plainText(oneLine())` first and an empty string uses the default; the approval cue is fixed to `attention` regardless of the lead's `level`.
   - The approval reason is taken in the current language: `locale === 'zh'` uses `displayReason.zh ?? .en ?? reason`, otherwise `en ?? zh ?? reason`; the body uses `text.approval({tool, reason}) || text.approvalFallback`. A question takes the first `questions[0].question` and falls back to `questionFallback` when empty.
 - **The decision order inside `endTurn`** (matching the code, not the summary order in the file-header comment):
-  1. `active = options.current()`, `resolveLanguage` + `notificationText(locale)`, `elapsedMs` (`startedAt === 0` → `Infinity`), `snapshot`.
-  2. Take `queued = takePending(key)` and `announced = announcedAt.get(key)`, and delete the mark; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail/startedAt`.
+  1. `active = options.current()`, `resolveLanguage` + `notificationText(locale)`, `snapshot`.
+  2. Take `queued = takePending(key)` and `announced = announcedAt.get(key)`, and delete the mark; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail`.
   3. `plan = planNotification(...)` (`null` when the outcome switches are not satisfied).
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`, return.
   5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`, return.
   6. `queued !== undefined && !queued.skip` → `queued-send`; `cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`; `notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`, return.
   7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`, return.
   8. `plan === null` → return (the outcome switches decide on silence).
-  9. `!autoOutcome && elapsedMs < active.minTurnMs` → return.
-  10. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`, return.
-  11. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
-- **Where `autoOutcome` draws the line**: `error/blocked/max-tokens` skip the lead's `skip`, skip the presence gate, skip `minTurnMs`, skip `children-running` and skip the `announced` interception; they still obey their own outcome switches, though — with `notifyOnError: false` `plan === null` and the automatic fallback stays silent at step 8. If the queue holds a non-skip message at that point, step 6 sends it first (with `levelCue`). `aborted` is **not** an `autoOutcome`, so presence, `minTurnMs`, `children-running`, `skip` and `announced` all apply to it.
+  9. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`, return.
+  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
+- **Where `autoOutcome` draws the line**: `error/blocked/max-tokens` skip the lead's `skip`, skip the presence gate, skip `children-running` and skip the `announced` interception; they still obey their own outcome switches, though — with `notifyOnError: false` `plan === null` and the automatic fallback stays silent at step 8. If the queue holds a non-skip message at that point, step 6 sends it first (with `levelCue`). `aborted` is **not** an `autoOutcome`, so presence, `children-running`, `skip` and `announced` all apply to it.
 - **Four examples of `seq` and `announced`**: with no queue, an approval stamps `N`, and at the end of the turn `queued` is `undefined` with `announced = N` → step 7 stays silent; a queue entry with `seq = N` stamped `N` by the approval → step 5 stays silent; a decision with `seq = N+1` written after the approval → step 5 does not hold and step 6 sends; an approval request without `agent.session` neither takes the queue nor stamps it, and the end of the turn proceeds as usual.
-- **Failure modes**: a throwing `sessionTitle` loses only the title; the observer functions never throw; an approval without `agent/session` uses `FALLBACK_TITLE` and neither consumes nor stamps; `turns`, `pending` and `announcedAt` are released only on `session/disposed` or lifecycle cleanup, so the number of Sessions bounds memory in a long-lived profile.
-- **Where it is tested**: the vast majority of the `test/plugin.test.js` cases (68) cover it indirectly through `activate`/`apply`: queues/slots, plan A, presence, `minTurnMs`, children, live fields, title fallback, the reminder switch and the Feishu channel wiring. `turn.ts` is not among the public exports of `index.ts`, so it has no direct unit test.
+- **Failure modes**: a throwing `sessionTitle` loses only the title; the observer functions never throw; an approval without `agent/session` uses `FALLBACK_TITLE` and neither consumes nor stamps; `turns`, `pending`, `calls` and `announcedAt` are released only on `session/disposed` or lifecycle cleanup, so the number of Sessions bounds memory in a long-lived profile.
+- **Where it is tested**: the vast majority of the `test/plugin.test.js` cases (75) cover it indirectly through `activate`/`apply`: queues/slots, plan A, presence, the global sound switch, children, live fields, title fallback, the reminder switch and the Feishu channel wiring. `turn.ts` is not among the public exports of `index.ts`, so it has no direct unit test.
 
 ## `delivery.ts`
 
@@ -103,12 +103,12 @@ Convention: the signatures below are taken from the implementation, and the valu
   - The presence gate runs only when there is a session and `ignorePresence !== true`; a suppressed notification records `presence-watching`. `ignorePresence` is passed only by `turn.ts`, for `autoOutcome`.
   - `send` cleans the title once more with `plainText` and leaves the body as it is (compose already flattened it); the icon is chosen by `notification.sound`; `appName`, `urgency` and `timeoutMs` use the snapshot taken at creation. It then calls `sendViaConnector(message)` first and spawns the desktop notification afterwards; the connector is not awaited and does not affect the desktop path.
   - `sendViaConnector` reads `feishuSend` and `feishuTarget` fresh on every delivery; a falsy `feishuSend` returns immediately, and a missing `connector` records `connector-skipped / connector not wired`. The text comes from `connectorText(title, body)`; the connector Promise's `ok/unsupported/failure/reject` outcomes record `connector-sent`/`connector-skipped`/`connector-failed` respectively, and an exception never escapes.
-  - Cue and notification run in parallel: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; when `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
+  - Cue and notification run in parallel: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; that gate reads `soundEnabled` fresh and records `sound-skipped / muted` without probing DND, then honours `respectDnd`; when `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
   - `respectDnd` is read fresh every time; the DND probe caches for 2 seconds and concurrent requests share the same in-flight Promise; a failed probe is treated as "not enabled" (fail open), and `dnd-probe-failed` is recorded only when `probe` is non-empty.
   - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/connector-sent/connector-skipped/connector-failed`.
   - In the notification result `code === undefined` counts as "the platform never started at all" and records `failed`; everything else (including a non-zero code) records `sent`, with `code/signal/stderr` recorded as is. Note that the three platforms differ in their `delivered` detail: Linux omits `code` when spawn fails, while macOS/Windows carry `code: null`, so on those two a spawn failure lands as `sent` (`code: null`) — an actual behavior worth knowing when reading the logs.
 - **Failure modes**: `backend.notify` throwing synchronously → `spawn-failed`; a rejected Promise → `failed`; a cue spawn/play failure affects only the sound; an unavailable connector records one `connector-skipped` line and neither resends nor silences the desktop notification; when the log file is not writable, `appendFile(...).catch(() => {})` swallows it silently.
-- **Where it is tested**: the send/sound/DND/presence/volume/disabled cases in `test/plugin.test.js`, plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
+- **Where it is tested**: the send/sound/DND/presence/volume/disabled cases in `test/plugin.test.js` (including the global sound switch), plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
 
 ## `presence.ts`
 
@@ -128,7 +128,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 - **Public interface**:
   - `NOTIFY_GUIDANCE`, `DECISION_REMINDER` (English string constants, examples included).
   - `registerNotifyTool(ctx, options, turns)`, `registerMemberMasks(ctx, options, record)`, `registerGuidance(ctx, options, turns)`.
-  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound? }`, `ToolDefinition`.
+  - `ToolResult { queued; skipped?; reason?; title?; body?; level?; sound?; call?; previous? }`, `ToolDefinition`.
 - **Key invariants**:
   - The tool is registered only when `options.tool` is truthy. Input rules: `title` longer than 120 code points throws outright (`Array.from` counting); `body` is `slice(0, 500)`; `level` must be a key of `LEVELS`, otherwise `success`; the sound plays only when `sound !== false`; `skip: true` wins.
 
@@ -141,11 +141,12 @@ Convention: the signatures below are taken from the implementation, and the valu
 | `sound` | boolean | Only an explicit `false` mutes the sound; the default is `true` |
 
   - The enqueue key is `exec.agent.id`, not the session id; without `exec.agent` the tool result is still returned but nothing is enqueued (the tests enqueue through `{ agent: { id: 's1' } }`).
+  - A repeat call is last-write-wins: `setPending` replaces the still-queued decision and returns `{ call, previous }`; the tool receipt names the call index and, when it replaced a message, that message's title and body (a replaced `skip` is named as a skip). `turn/start` and `turn/end` reset the call counter.
   - The tool's `render` calls `resolveLanguage` with the `options` captured at registration, then `notificationText(locale)`. Because `language` is volatile, there is a known exception here: after the language changes on the detail page the popup and the panel change immediately, but the tool's receipt in the transcript waits for a plugin reload.
   - Member removal is enabled only when `leadOnly` is truthy: `agent/created` (`{ global: true }`) calls `agent.ctx.tools.restrict({ deny: ['notify'] })` on agents with `origin === 'subagent'`; `agent/disposed` releases the matching disposer; members that already exist at activation are removed right away; `ctx.tools.guard` rejects a member's residual call to `notify` with the error code `NOTIFY_LEAD_ONLY`.
-  - Guidance is registered only when `guidance && tool` (false for either means neither): `systemPrompt.section` has `order` 3200 and `systemPrompt.context` has `order` 130; both return an empty string for Sessions with `origin === 'subagent'`. The reminder returns an empty string when `hasPending(session.id) || wasAnnounced(session.id)`.
+  - Guidance is registered only when `guidance && tool` (false for either means neither): `systemPrompt.section` has `order` 3200 and `systemPrompt.context` has `order` 130; both return an empty string for Sessions with `origin === 'subagent'`. The reminder returns an empty string when `hasPending(session.id) || wasAnnounced(session.id)`, and on every fourth request (`stepsInTurn % 4`), so it appears once in four.
 - **Failure modes**: a missing `agent.ctx` makes `restrict` throw → records `tool-hide-failed` and does not affect activation; the guard is registered only when the tool is on too; when the tool is off the guidance disappears along with it (that is the code's behavior, contrary to the intuition that guidance is independent).
-- **Where it is tested**: tool enqueue, slots, member removal, guard, guidance and reminder stop/resume in `test/plugin.test.js`; the `NOTIFY_GUIDANCE`/`DECISION_REMINDER` text assertions in `test/notify.test.js`.
+- **Where it is tested**: tool enqueue, slots, repeat-call receipts, member removal, guard, guidance and reminder stop/resume in `test/plugin.test.js`; the `NOTIFY_GUIDANCE`/`DECISION_REMINDER` text assertions in `test/notify.test.js`.
 
 ## `notify.ts`
 

@@ -50,6 +50,16 @@ export interface NotificationText {
   queued: (parts: { level: string; sound: boolean }) => string
   /** Tool result: silence was queued for the end of the turn. */
   silent: () => string
+  /** Tool result: this call replaced an earlier message; names its title and body. */
+  replaced: (parts: { call: number; title: string; body: string }) => string
+  /** Tool result: this skip cancels an earlier message; names its title and body. */
+  skippedOver: (parts: { call: number; title: string; body: string }) => string
+  /** Tool result: this call replaces an earlier skip, which had no text to name. */
+  replacedSkip: (parts: { call: number }) => string
+  /** Tool result: this skip repeats an earlier skip. */
+  skippedOverSkip: (parts: { call: number }) => string
+  /** Placeholder for a slot the earlier call left empty. */
+  emptySlot: string
 }
 
 /** The notification copy in both languages. */
@@ -74,6 +84,26 @@ export const NOTIFICATION_TEXT: LocalizedNotificationText = {
     zh: () => '已排队：本回合结束时保持静默',
     en: () => 'Queued: stay silent when this turn ends',
   },
+  replaced: {
+    zh: ({ call, title, body }) => `本轮为第 ${call} 次调用，重复调用会替换上一次调用的提醒内容，上一次调用的标题为：${title}，内容为：${body}。`,
+    en: ({ call, title, body }) => `This is call ${call} in this turn; repeating a call replaces the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
+  },
+  skippedOver: {
+    zh: ({ call, title, body }) => `本轮为第 ${call} 次调用，本操作会跳过本轮的提醒，包括上一次的调用，上一次调用的标题为：${title}，内容为：${body}。`,
+    en: ({ call, title, body }) => `This is call ${call} in this turn; this skip also clears the previous reminder — previous title: “${title}”, previous body: “${body}”.`,
+  },
+  replacedSkip: {
+    zh: ({ call }) => `本轮为第 ${call} 次调用，本次内容会覆盖上一次调用选择跳过的决定。`,
+    en: ({ call }) => `This is call ${call} in this turn; this message replaces the previous decision, which was a skip.`,
+  },
+  skippedOverSkip: {
+    zh: ({ call }) => `本轮为第 ${call} 次调用，本操作会继续跳过本轮的提醒（上一次调用同样选择了跳过）。`,
+    en: ({ call }) => `This is call ${call} in this turn; the turn stays silent, as it did after the previous skip.`,
+  },
+  emptySlot: {
+    zh: '（空，回合末沿用默认）',
+    en: '(empty; the turn default fills it)',
+  },
 }
 
 /**
@@ -92,8 +122,6 @@ export interface TurnSnapshot {
   label: string
   /** Last assistant text of the turn. */
   detail: string
-  /** How long the turn ran; carried for callers, unused by the plan. */
-  elapsedMs?: number
 }
 
 /** The outcome's own notification, before the lead's override. */
@@ -127,7 +155,7 @@ export interface NotificationSlots {
  * set; the `notify` tool then overrides either slot per call.
  *
  * @param reason - the turn's `reason` field from its `turn/end` event.
- * @param snapshot - what the turn produced: `{ label, detail, elapsedMs }`.
+ * @param snapshot - what the turn produced: `{ label, detail }`.
  * @param options - resolved options.
  * @param text - the plugin's copy, already picked for the active language.
  * @returns `{ title, body, sound }`, or `null` when this outcome stays silent.

@@ -488,9 +488,9 @@ test('the notify tool queues its text and sends it at turn end', async () => {
   const app = harness({})
   const tool = app.tools.get('notify')
   assert.ok(tool, 'the tool is registered')
-  assert.match(tool.description, /Keep it small/, 'the description asks for a small bubble')
-  assert.match(tool.description, /first sentence is what the user must do next/)
-  assert.match(tool.parameters.properties.body.description, /first sentence is what the user must do next/)
+  assert.match(tool.description, /one short sentence/, 'the description asks for a short body')
+  assert.match(tool.description, /replaces the previous one/, 'the description states the repeat-call rule')
+  assert.match(tool.parameters.properties.body.description, /next action or the result/)
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 21 } })
 
   const value = await tool.execute(
@@ -546,6 +546,94 @@ test('a queued message replaces the fallback, so the user is told once', async (
   assert.equal(sent.length, 1, 'the user is told once')
   assert.equal(sent[0].title, 'Index rebuilt', 'the lead text wins over the automatic notice')
   assert.equal(sent[0].body, '4210 files total')
+})
+
+/** The transcript line one tool result renders, in the harness's language. */
+function receipt(tool, value) {
+  return tool.output.render({}, value)[0].text
+}
+
+test('a repeat call replaces the earlier reminder and reports the call count', async () => {
+  const app = harness({})
+  const tool = app.tools.get('notify')
+  assert.match(tool.description, /Only one decision is kept per turn/)
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 30 } })
+  const first = await tool.execute({ title: '第一次', body: '甲' }, { agent: { id: 's1' } })
+  assert.equal(first.call, 1, 'the first call is counted')
+  assert.equal(first.previous, undefined, 'nothing precedes the first call')
+  assert.equal('previous' in first, false, 'the absent field is omitted, not undefined')
+  assert.equal(receipt(tool, first), '已排队：回合结束时发送（success，带音效）')
+
+  const second = await tool.execute({ title: '第二次', body: '乙' }, { agent: { id: 's1' } })
+  assert.equal(second.call, 2)
+  assert.deepEqual(second.previous, { skip: false, title: '第一次', body: '甲' })
+  const line = receipt(tool, second)
+  assert.match(line, /本轮为第 2 次调用/)
+  assert.match(line, /上一次调用的标题为：第一次，内容为：甲/)
+
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 30, reason: { kind: 'completed' } } })
+  await waitForEvents(app.log, ['queued-send', 'sent'])
+  const sent = app.read().filter((record) => record.event === 'sent')
+  app.dispose()
+  assert.equal(sent.length, 1, 'only one popup is sent')
+  assert.equal(sent[0].title, '第二次')
+  assert.equal(sent[0].body, '乙')
+})
+
+test('a skip after a message clears the turn and names the replaced message', async () => {
+  const app = harness({})
+  const tool = app.tools.get('notify')
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 31 } })
+  await tool.execute({ title: '先提醒', body: '这条会被撤掉' }, { agent: { id: 's1' } })
+
+  const value = await tool.execute({ skip: true }, { agent: { id: 's1' } })
+  assert.equal(value.call, 2)
+  assert.deepEqual(value.previous, { skip: false, title: '先提醒', body: '这条会被撤掉' })
+  const line = receipt(tool, value)
+  assert.match(line, /本操作会跳过本轮的提醒/)
+  assert.match(line, /上一次调用的标题为：先提醒，内容为：这条会被撤掉/)
+
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 31, reason: { kind: 'completed' } } })
+  await waitForEvent(app.log, 'fallback-skipped')
+  await settle(60)
+  const sent = app.read().filter((record) => record.event === 'sent')
+  app.dispose()
+  assert.equal(sent.length, 0, 'the queued skip silences the turn')
+})
+
+test('a message after a skip replaces the skip', async () => {
+  const app = harness({})
+  const tool = app.tools.get('notify')
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 32 } })
+  await tool.execute({ skip: true }, { agent: { id: 's1' } })
+
+  const value = await tool.execute({ title: '继续提醒', body: '乙' }, { agent: { id: 's1' } })
+  assert.equal(value.call, 2)
+  assert.deepEqual(value.previous, { skip: true, title: '', body: '' })
+  assert.match(receipt(tool, value), /覆盖上一次调用选择跳过的决定/)
+
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 32, reason: { kind: 'completed' } } })
+  await waitForEvents(app.log, ['queued-send', 'sent'])
+  const sent = app.read().find((record) => record.event === 'sent')
+  app.dispose()
+  assert.equal(sent.title, '继续提醒')
+  assert.equal(sent.body, '乙')
+})
+
+test('the notify call count resets with the next turn', async () => {
+  const app = harness({})
+  const tool = app.tools.get('notify')
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 33 } })
+  await tool.execute({ title: '第一轮', body: '甲' }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 33, reason: { kind: 'completed' } } })
+  await waitForEvents(app.log, ['queued-send', 'sent'])
+
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 34 } })
+  const value = await tool.execute({ title: '第二轮', body: '乙' }, { agent: { id: 's1' } })
+  app.dispose()
+  assert.equal(value.call, 1, 'the new turn starts again at 1')
+  assert.equal(value.previous, undefined)
+  assert.equal(receipt(tool, value), '已排队：回合结束时发送（success，带音效）')
 })
 
 test('a title-only call keeps the turn summary in the body slot', async () => {
@@ -754,10 +842,10 @@ test('the lead gets the standing notify guidance, members do not', () => {
   app.dispose()
 
   const lead = section.text({ session: { id: 's1', header: { origin: undefined } } })
-  assert.match(lead, /`notify` is how you reach a user/)
-  assert.match(lead, /run_code/)
+  assert.match(lead, /## Notifying the user/)
+  assert.match(lead, /one desktop popup/)
   assert.equal(section.text({ session: { header: { origin: 'subagent' } } }), '', 'members get no guidance')
-  assert.match(section.text({}), /`notify` is how you reach a user/, 'a registry-only assembly keeps the text')
+  assert.match(section.text({}), /## Notifying the user/, 'a registry-only assembly keeps the text')
 })
 
 test('the decision reminder stays until a choice is queued', async () => {
@@ -774,6 +862,14 @@ test('the decision reminder stays until a choice is queued', async () => {
 
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 12 } })
   assert.match(context.text({ session: lead }), /Notification decision pending/, 'a new turn asks again')
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '处理中' }] } } })
+  assert.equal(context.text({ session: lead }), '', 'request 2 stays quiet')
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '仍在处理' }] } } })
+  assert.equal(context.text({ session: lead }), '', 'request 3 stays quiet')
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '还在处理' }] } } })
+  assert.equal(context.text({ session: lead }), '', 'request 4 stays quiet')
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '快好了' }] } } })
+  assert.match(context.text({ session: lead }), /Notification decision pending/, 'request 5 asks again')
   app.dispose()
 })
 
@@ -1338,22 +1434,25 @@ test('a volume change reaches the player on the next delivery', async () => {
   }
 })
 
-test('a raised turn-length floor skips the short turns after it', async () => {
-  const minTurnMs = liveRef(0)
-  const app = harness({ minTurnMs })
+test('the global sound switch silences cues live but keeps the popup', async () => {
+  const soundEnabled = liveRef(true)
+  const app = harness({ soundEnabled })
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 68 } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 68, reason: { kind: 'completed' } } })
-  const first = await waitForEvent(app.log, 'sent')
+  const first = await waitForEvents(app.log, ['sent', 'sound-played'])
   assert.equal(first.filter((record) => record.event === 'sent').length, 1)
 
-  minTurnMs.set(600000)
+  soundEnabled.set(false)
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 69 } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 69, reason: { kind: 'completed' } } })
-  await settle(300)
-  const records = app.read()
+  // The muted branch records `sound-skipped` synchronously, before the popup
+  // child exits, so wait for the second `sent` as well rather than racing it.
+  const records = await waitForSends(app.log, 2)
   app.dispose()
 
-  assert.equal(records.filter((record) => record.event === 'sent').length, 1, 'the short turn is now below the floor')
+  assert.equal(records.filter((record) => record.event === 'sent').length, 2, 'the popup still goes out')
+  assert.equal(records.find((record) => record.event === 'sound-skipped').reason, 'muted')
+  assert.equal(records.filter((record) => record.event === 'sound-played').length, 1, 'the muted turn played no cue')
 })
 
 test('the wait-on-workers rule is read live too', async () => {

@@ -57,7 +57,7 @@ Snapshot fields:
 Key points:
 
 - `document.hasFocus()` is read fresh in every `compute` and never cached; after switching to another window, even if the document still holds focus, the `visible/focused` combination stops the heartbeat.
-- `holdMs` comes from the `config.activityHoldMs` ref, and falls back to `30000` when it cannot be read or is not a number; that is why dragging "leave interval" on the detail page needs no page reload.
+- `holdMs` comes from the `config.activityHoldMs` ref, and falls back to `6000` when it cannot be read or is not a number; that is why dragging "leave interval" on the detail page needs no page reload.
 - `touch()` deliberately does not publish: `pointermove` can arrive dozens of times a second, so publishing is left to the next beat.
 - An error thrown by `report()` inside `beat()` is swallowed, and `beats` still increments; when `report()` cannot find a main-view Session it does nothing, but the count still increases.
 - `dispose()` only disconnects the subscribers and does not touch `setInterval` or the event listeners — the effect in `apply` owns them.
@@ -105,12 +105,14 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | Section | Fields | Controls |
 | --- | --- | --- |
 | Settings | `language` | three-segment buttons `auto`/`zh`/`en` |
-| Settings | `activityHoldMs`, `presenceWindowMs`, `minTurnMs`, `volume` | four range sliders, showing seconds, seconds, seconds and a percentage respectively |
+| Settings | `activityHoldMs`, `presenceWindowMs` | two range sliders, showing seconds each |
+| Settings | `volume` | a percentage slider; the speaker button on its right toggles `soundEnabled`, and the slider is disabled while muted |
 | Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
 | Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `suppressWhileChildrenRun` | six switches, in array order |
 | Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
 - Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
+- The volume row's speaker button is a toggle (`aria-pressed` reflects `soundEnabled`): it writes `soundEnabled` directly, and while the field is false the slider is disabled so the level cannot move by accident. An older schema without the field leaves the button disabled and the slider in its previous, always-available state.
 - `uiFromStored` converts milliseconds to seconds (or 0..1 to a percentage), and `storedFromUi` converts back; the `presenceWindowMs` track defaults to 1–10 seconds, but the row widens its own `max` to the current value, so an existing 30 seconds is shown truthfully (see `docs/configuration.md` for the explanation of the schema upper bound).
 - A switch's `checked` is parsed leniently by `asChecked` (boolean, `'true'`/`'on'`/`'1'`, the number `1`); the selected value of the language segmented buttons comes from `panel.display('language')`.
 - A field is enabled when `status === 'ready' && writable && fields` contains that key; otherwise the control is `disabled`, and a switch additionally carries `title="这个 profile 里改不了这个字段"`. When a write fails, the row shows `没保存成功：<reason>` below it.

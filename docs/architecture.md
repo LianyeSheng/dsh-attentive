@@ -61,7 +61,7 @@ sequenceDiagram
   participant F as 飞书连接器 / lark-cli
 
   D->>P: session/event: turn/start
-  P->>P: startedAt = now，清空 pending 与 announcedAt
+  P->>P: 清空 pending 与 announcedAt
   B->>D: 每秒 mark(acknowledge, throughTurn)
   D-->>P: sessionStatus.follow(): changed 帧
   P->>P: lastSeen[sessionId] = now
@@ -91,19 +91,18 @@ The sequence diagram omits two details, which `docs/modules.md` covers: a `user/
 The order below comes from the `endTurn` implementation in `src/turn.ts` (the file-header comment is only an overview, not a step-by-step order):
 
 1. **Event entry**: `handleEvent` first checks `activation.enabled`; when `leadOnly` is true and `session.header.origin === 'subagent'` it returns immediately. Both are snapshotted at activation, not volatile.
-2. **Take one settings snapshot**: `active = options.current()`, decide the language with `resolveLanguage(ctx, active)`, resolve that language's copy with `notificationText(locale)`, compute `elapsedMs` (`Infinity` when there is no `turn/start`), and assemble `{label, detail, elapsedMs}`.
-3. **Take the queue and the mark**: `queued = takePending(session.id)` (taking removes it), `announced = announcedAt.get(id)` and delete it immediately, because the mark belongs only to this turn; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail` and `state.startedAt`.
+2. **Take one settings snapshot**: `active = options.current()`, decide the language with `resolveLanguage(ctx, active)`, resolve that language's copy with `notificationText(locale)`, and assemble `{label, detail}`.
+3. **Take the queue and the mark**: `queued = takePending(session.id)` (taking removes it), `announced = announcedAt.get(id)` and delete it immediately, because the mark belongs only to this turn; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail`.
 4. **Compute the default notification**: `plan = planNotification(...)`. It is `null` when the result switches (`notifyOnCompleted/Error/Attention/Aborted`) are not satisfied; `completed/error/blocked/max-tokens/aborted` each carry a title, a body, and a cue.
 5. **The lead explicitly asked for silence**: `queued.skip && !autoOutcome` → record `fallback-skipped / queued-skip` and return. Failure, blocked, and max-tokens are not affected by `skip`.
 6. **Already spoken by an approval or question**: `!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → record `fallback-skipped / announced` and return. The comparison is on the write sequence: only a newly written decision newer than the mark continues.
 7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome`. Slots the lead did not write are filled in by `composeNotification` with defaults.
 8. **This turn already reminded**: `announced && !autoOutcome` → record `announced` and return. This covers the case where there is no new queue.
 9. **The result itself is silent**: `plan === null` → return. The automatic copy is still governed by the result switches.
-10. **A turn that is too short**: `!autoOutcome && elapsedMs < active.minTurnMs` → return. `minTurnMs` does not block failure/blocked/max-tokens, nor queued messages (step 7 has already returned).
-11. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
-12. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
+10. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
+11. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
 
-Only after step 12 does control enter `delivery.notify`: the presence gate lives in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence`, and only failure-type outcomes do.
+Only after step 11 does control enter `delivery.notify`: the presence gate lives in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence`, and only failure-type outcomes do.
 
 ## 5. Approvals and questions: how plan A differs
 
@@ -131,7 +130,7 @@ With `notifyOnAttention: false` an approval/question neither pops nor consumes t
 - **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, `player`, `dndCommand`, the icon/sound/title/length/logging, and the like are all fixed at activation.
 - The reference shape of **path 2** is `{ get(): T }`; `resolveOptions` dereferences it, and `createOptionSource().current()` reruns the whole table on every decision. The client side gets a reference with `get`/`getSnapshot`/`subscribe`.
 - **Path 3** can write only volatile fields: the panel's `describe()` finds this plugin's namespace and uses the returned `revision` for optimistic concurrency control, retrying once on a conflict; when the profile has no settings service mounted the panel is disabled, but the heartbeat keeps running.
-- **Note that “volatile” does not mean every code path reads it live**: `volume`, `respectDnd`, `presenceWindowMs`, the result switches, `minTurnMs`, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` has one more exception: the transcript receipt of the `notify` tool uses the snapshot taken at apply, see `docs/modules.md`.
+- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `volume`, `respectDnd`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` has one more exception: the transcript receipt of the `notify` tool uses the snapshot taken at apply, see `docs/modules.md`.
 
 ## 7. The presence path and the division of labor with `activityHoldMs`
 
@@ -145,10 +144,10 @@ The division of labor between the two:
 
 | Setting | On which side | The question it answers | Default |
 | --- | --- | --- | --- |
-| `activityHoldMs` | Browser only | After the last interaction, whether the page is still willing to keep reporting “watching” | 30000 ms |
+| `activityHoldMs` | Browser only | After the last interaction, whether the page is still willing to keep reporting “watching” | 6000 ms |
 | `presenceWindowMs` | Host | How fresh the latest heartbeat must be to count as “watching” | 1500 ms |
 
-So when “the page is open but the user is only reading and has not touched the mouse for 30 seconds”, the client stops reporting after the 30th second, and the Host waits another `presenceWindowMs` (1.5 seconds) before judging the user away; to extend “reading still counts as watching”, raise `activityHoldMs` rather than setting `presenceWindowMs` far above the heartbeat interval. Conversely, switching away from or hiding the page stops the beat immediately, and the Host grants at most one more window.
+So when “the page is open but the user is only reading and has not touched the mouse for 6 seconds”, the client stops reporting after the 6th second, and the Host waits another `presenceWindowMs` (1.5 seconds) before judging the user away; to extend “reading still counts as watching”, raise `activityHoldMs` rather than setting `presenceWindowMs` far above the heartbeat interval. Conversely, switching away from or hiding the page stops the beat immediately, and the Host grants at most one more window.
 
 ## 8. Key design trade-offs
 

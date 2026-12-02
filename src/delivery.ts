@@ -49,9 +49,9 @@ export type Notify = (
 export interface DeliveryDeps {
   backend: DesktopBackend
   /**
-   * Live option source. `volume` and `respectDnd` are read per delivery, so a
-   * settings change applies to the next popup; the executable names and the
-   * notification style were fixed when the plugin was activated.
+   * Live option source. `soundEnabled`, `volume` and `respectDnd` are read per
+   * delivery, so a settings change applies to the next popup; the executable
+   * names and the notification style were fixed when the plugin was activated.
    */
   options: OptionSource
   icons: IconSet
@@ -188,7 +188,12 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    * @param key - the cue key of the notification being delivered.
    */
   const playCueIfAllowed = (key: string | null): void => {
-    if (!options.current().respectDnd) {
+    const live = options.current()
+    if (!live.soundEnabled) {
+      if (key !== null) record('sound-skipped', { reason: 'muted', cue: key })
+      return
+    }
+    if (!live.respectDnd) {
       playCue(key)
       return
     }

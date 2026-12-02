@@ -61,7 +61,7 @@ sequenceDiagram
   participant F as 飞书连接器 / lark-cli
 
   D->>P: session/event: turn/start
-  P->>P: startedAt = now，清空 pending 与 announcedAt
+  P->>P: 清空 pending 与 announcedAt
   B->>D: 每秒 mark(acknowledge, throughTurn)
   D-->>P: sessionStatus.follow(): changed 帧
   P->>P: lastSeen[sessionId] = now
@@ -91,19 +91,18 @@ sequenceDiagram
 下面的顺序来自 `src/turn.ts` 的 `endTurn` 实现（文件头注释只是概述，不是逐步顺序）：
 
 1. **事件入口**：`handleEvent` 先看 `activation.enabled`；`leadOnly` 为真且 `session.header.origin === 'subagent'` 时直接返回。这两项是 activation 时快照，不是 volatile。
-2. **取一次设置快照**：`active = options.current()`，用 `resolveLanguage(ctx, active)` 定语言，再用 `notificationText(locale)` 取该语言的文案，算 `elapsedMs`（没有 `turn/start` 时是 `Infinity`），组装 `{label, detail, elapsedMs}`。
-3. **取队列与标记**：`queued = takePending(session.id)`（取走即删除），`announced = announcedAt.get(id)` 并立即删除，因为标记只属于本回合；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail` 与 `state.startedAt`。
+2. **取一次设置快照**：`active = options.current()`，用 `resolveLanguage(ctx, active)` 定语言，再用 `notificationText(locale)` 取该语言的文案，组装 `{label, detail}`。
+3. **取队列与标记**：`queued = takePending(session.id)`（取走即删除），`announced = announcedAt.get(id)` 并立即删除，因为标记只属于本回合；算 `autoOutcome = error | blocked | max-tokens`；清空 `state.detail`。
 4. **算默认通知**：`plan = planNotification(...)`。结果开关（`notifyOnCompleted/Error/Attention/Aborted`）不满足时它是 `null`；`completed/error/blocked/max-tokens/aborted` 各自带标题、正文和 cue。
 5. **lead 明确要求静默**：`queued.skip && !autoOutcome` → 记 `fallback-skipped / queued-skip` 并返回。失败、阻塞、超长不受 `skip` 影响。
 6. **已被审批/提问说过**：`!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → 记 `fallback-skipped / announced` 并返回。比较的是写入序号：新写的决定比标记新才继续。
 7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 后返回。lead 没写的槽由 `composeNotification` 用默认值补。
 8. **本回合已提醒过**：`announced && !autoOutcome` → 记 `announced` 并返回。这里覆盖“没有新队列”的情况。
 9. **结果本身静默**：`plan === null` → 返回。自动文案仍受结果开关控制。
-10. **太短的回合**：`!autoOutcome && elapsedMs < active.minTurnMs` → 返回。`minTurnMs` 不拦失败/阻塞/超长，也不拦排队消息（第 7 步已经返回）。
-11. **lead 只是在等 worker**：`!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → 记 `children-running` 并返回。
-12. **兜底投递**：`notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
+10. **lead 只是在等 worker**：`!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → 记 `children-running` 并返回。
+11. **兜底投递**：`notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
 
-第 12 步之后才进入 `delivery.notify`：presence 门禁在 `delivery` 里，不在 `turn` 里；审批/提问不传 `ignorePresence`，失败类 outcome 才传。
+第 11 步之后才进入 `delivery.notify`：presence 门禁在 `delivery` 里，不在 `turn` 里；审批/提问不传 `ignorePresence`，失败类 outcome 才传。
 
 ## 5. 审批与提问：方案 A 的差别
 
@@ -131,7 +130,7 @@ sequenceDiagram
 - **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、`dndCommand`、图标/音效/标题/长度/日志等都在 activation 时定型。
 - **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
 - **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`minTurnMs`、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 还有一个例外：`notify` 工具的 transcript 回执用 apply 时的快照，见 `docs/modules.md`。
+- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 还有一个例外：`notify` 工具的 transcript 回执用 apply 时的快照，见 `docs/modules.md`。
 
 ## 7. presence 链路与 `activityHoldMs` 的分工
 
@@ -145,10 +144,10 @@ sequenceDiagram
 
 | 设置 | 在哪一侧 | 回答的问题 | 默认 |
 | --- | --- | --- | --- |
-| `activityHoldMs` | 仅浏览器 | 最后一次交互之后，页面还愿不愿意继续上报“在看” | 30000 ms |
+| `activityHoldMs` | 仅浏览器 | 最后一次交互之后，页面还愿不愿意继续上报“在看” | 6000 ms |
 | `presenceWindowMs` | Host | 最近一次心跳要多新才算“在看” | 1500 ms |
 
-所以“页面开着但在纯阅读、30 秒没碰鼠标”时，第 30 秒后 client 停止上报，Host 再等 `presenceWindowMs`（1.5 秒）就判为离开；想延长“阅读也算在看”，调大 `activityHoldMs`，而不是把 `presenceWindowMs` 调得比心跳间隔大很多。反过来，页面被切走/隐藏会立刻停拍，Host 最多再宽限一个窗口。
+所以“页面开着但在纯阅读、6 秒没碰鼠标”时，第 6 秒后 client 停止上报，Host 再等 `presenceWindowMs`（1.5 秒）就判为离开；想延长“阅读也算在看”，调大 `activityHoldMs`，而不是把 `presenceWindowMs` 调得比心跳间隔大很多。反过来，页面被切走/隐藏会立刻停拍，Host 最多再宽限一个窗口。
 
 ## 8. 关键设计取舍
 

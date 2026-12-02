@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
 关键点：
 
 - `document.hasFocus()` 在每次 `compute` 里现读，不缓存；切到另一个窗口后即使文档仍持有焦点，`visible/focused` 组合也会让心跳停。
-- `holdMs` 来自 `config.activityHoldMs` 引用，读不到或不是数字时用 `30000`；因此详情页拖动“离开间隔”不需要重载页面。
+- `holdMs` 来自 `config.activityHoldMs` 引用，读不到或不是数字时用 `6000`；因此详情页拖动“离开间隔”不需要重载页面。
 - `touch()` 故意不发布：`pointermove` 一秒能来几十次，发布交给下一拍。
 - `beat()` 里 `report()` 抛错被吞掉，`beats` 仍然加一；`report()` 找不到 main-view Session 时什么也不做，但计数照样增加。
 - `dispose()` 只断开订阅者，不碰 `setInterval` 和事件监听器——它们由 `apply` 里的 effect 负责。
@@ -105,12 +105,14 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | section | 字段 | 控件 |
 | --- | --- | --- |
 | 设置 | `language` | 三段按钮 `auto`/`zh`/`en` |
-| 设置 | `activityHoldMs`、`presenceWindowMs`、`minTurnMs`、`volume` | 四个 range 滑块，显示单位分别是秒、秒、秒、百分比 |
+| 设置 | `activityHoldMs`、`presenceWindowMs` | 两个 range 滑块，显示单位都是秒 |
+| 设置 | `volume` | 百分比滑块；右侧的喇叭按钮开关 `soundEnabled`，静音时滑块禁用 |
 | 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
 | 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun` | 六个开关，顺序即数组顺序 |
 | 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
 
 - 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
+- 音量行右侧的喇叭按钮是开关（`aria-pressed` 反映 `soundEnabled`）：它直接写 `soundEnabled`，字段为 false 时滑块禁用，避免误改音量。旧 schema 没有这个字段时按钮禁用，滑块保持原来的始终可用状态。
 - `uiFromStored` 把毫秒换成秒（或 0..1 换成百分比），`storedFromUi` 换回去；`presenceWindowMs` 的导轨默认 1–10 秒，但行会把自己的 `max` 扩到当前值，既有的 30 秒会如实显示（见 `docs/configuration.md` 对 schema 上限的解释）。
 - 开关的 `checked` 由 `asChecked` 宽松解析（布尔、`'true'`/`'on'`/`'1'`、数字 `1`）；语言分段按钮的选中值来自 `panel.display('language')`。
 - 每个字段的启用条件是 `status === 'ready' && writable && fields` 里存在该键；不满足时控件 `disabled`，开关额外带 `title="这个 profile 里改不了这个字段"`。写失败时该行下方显示 `没保存成功：<reason>`。

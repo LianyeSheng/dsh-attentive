@@ -87,10 +87,11 @@ interface UiCopy {
   readonly activityHoldDescription: string
   readonly presenceWindowLabel: string
   readonly presenceWindowDescription: string
-  readonly minTurnLabel: string
-  readonly minTurnDescription: string
   readonly volumeLabel: string
   readonly volumeDescription: string
+  readonly soundLabel: string
+  readonly muteSound: string
+  readonly unmuteSound: string
   readonly notifyOnCompleted: string
   readonly notifyOnError: string
   readonly notifyOnAttention: string
@@ -153,10 +154,11 @@ const UI_TEXT: LocalizedText<UiCopy> = {
   activityHoldDescription: { zh: "最后一次交互之后多久仍算正在看", en: "How long after the last interaction the page still counts as watching" },
   presenceWindowLabel: { zh: "静音窗口", en: "Presence window" },
   presenceWindowDescription: { zh: "心跳的有效期，过期就当作你已经离开", en: "How long a heartbeat stays valid before you count as away" },
-  minTurnLabel: { zh: "最短回合", en: "Shortest turn" },
-  minTurnDescription: { zh: "更短的回合不提醒", en: "Turns shorter than this raise no reminder" },
   volumeLabel: { zh: "音量", en: "Volume" },
   volumeDescription: { zh: "提醒音的音量", en: "Volume of the reminder sound" },
+  soundLabel: { zh: "声音", en: "Sound" },
+  muteSound: { zh: "静音", en: "Mute" },
+  unmuteSound: { zh: "开启声音", en: "Turn sound on" },
   notifyOnCompleted: { zh: "完成时提醒", en: "Notify when a turn completes" },
   notifyOnError: { zh: "出错时提醒", en: "Notify when a turn fails" },
   notifyOnAttention: { zh: "需要你时提醒", en: "Notify when a turn needs you" },
@@ -803,20 +805,19 @@ interface SliderSpec {
   readonly step: number
 }
 
-/** The four sliders, in the order the Settings section shows them. */
+/** The three sliders, in the order the Settings section shows them. */
 const SLIDERS: readonly SliderSpec[] = [
   { field: 'activityHoldMs', unit: 'seconds', min: 3, max: 600, step: 1 },
   { field: 'presenceWindowMs', unit: 'seconds', min: 1, max: 10, step: 0.5 },
-  { field: 'minTurnMs', unit: 'seconds', min: 0, max: 120, step: 5 },
   { field: 'volume', unit: 'percent', min: 0, max: 100, step: 1 },
 ]
 
 /** What a field shows before the Host has said anything about it. */
 const FALLBACKS: Readonly<Record<string, unknown>> = {
   language: 'auto',
-  activityHoldMs: 30000,
+  activityHoldMs: 6000,
   presenceWindowMs: 1500,
-  minTurnMs: 0,
+  soundEnabled: true,
   volume: 0.85,
   notifyOnCompleted: true,
   notifyOnError: true,
@@ -1299,6 +1300,36 @@ const STYLES: Record<string, Record<string, string | number>> = {
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--dsw-alias-label-secondary)',
   },
+  iconButton: {
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    flex: '0 0 auto',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    padding: 0,
+    border: '0.5px solid var(--dsw-alias-border-l2)',
+    borderRadius: 6,
+    background: 'transparent',
+    color: 'var(--dsw-alias-label-secondary)',
+    cursor: 'pointer',
+  },
+  iconButtonOn: {
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    flex: '0 0 auto',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    padding: 0,
+    border: '0.5px solid var(--dsw-alias-border-l2)',
+    borderRadius: 6,
+    background: 'transparent',
+    color: 'var(--dsw-alias-label-primary)',
+    cursor: 'pointer',
+  },
   switchTrack: {
     boxSizing: 'border-box',
     position: 'relative',
@@ -1452,7 +1483,7 @@ window.__ModuleLoader__.load({
             const record = asRecord(configured)
             const read = record === undefined ? undefined : record.get
             const value = typeof read === 'function' ? (read as () => unknown)() : configured
-            return asNumber(value, 30000)
+            return asNumber(value, 6000)
           },
           report: () => {
             const id = mainViewSessionId()
@@ -1699,6 +1730,88 @@ window.__ModuleLoader__.load({
               h('span', { style: STYLES.readout }, readout)), last)
           }
 
+          // The volume row carries a second control on its right: a speaker
+          // button that mutes every cue without losing the chosen level. While
+          // muted the slider is disabled, so the level cannot be changed by
+          // accident.
+          const soundOn = asChecked(panel.display('soundEnabled'))
+          const soundWritable = enabled('soundEnabled')
+          const speakerWaves = soundOn
+            ? [
+              h('path', {
+                key: 'wave-1',
+                d: 'M15.2 9.3a4 4 0 0 1 0 5.4',
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.6,
+                strokeLinecap: 'round',
+              }),
+              h('path', {
+                key: 'wave-2',
+                d: 'M17.7 6.8a7.6 7.6 0 0 1 0 10.4',
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.6,
+                strokeLinecap: 'round',
+              }),
+            ]
+            : h('path', {
+              key: 'slash',
+              d: 'M4.5 4.5l15 15',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.8,
+              strokeLinecap: 'round',
+            })
+          const soundIcon = h('svg', {
+            viewBox: '0 0 24 24',
+            width: 16,
+            height: 16,
+            'aria-hidden': true,
+            style: { display: 'block' },
+          },
+          h('path', {
+            d: 'M4 9.5h3.2L12 5.7v12.6L7.2 14.5H4z',
+            fill: 'currentColor',
+          }),
+          speakerWaves)
+          const soundButton = h('button', {
+            key: 'sound',
+            type: 'button',
+            'aria-pressed': soundOn,
+            'aria-label': text.soundLabel,
+            title: soundWritable
+              ? (soundOn ? text.muteSound : text.unmuteSound)
+              : text.notWritable,
+            'data-notify-field': 'soundEnabled',
+            disabled: !soundWritable,
+            style: {
+              ...(soundOn ? STYLES.iconButtonOn : STYLES.iconButton),
+              ...(soundWritable ? {} : STYLES.disabled),
+            },
+            onClick: () => {
+              if (!soundWritable) return
+              void panel.write('soundEnabled', !soundOn)
+            },
+          }, soundIcon)
+
+          const volumeSpec = SLIDERS[2]
+          const volumePosition = panel.dragOf('volume')
+            ?? uiFromStored(volumeSpec, asNumber(panel.display('volume'), 0))
+          const volumeRow = row('volume', text.volumeLabel, text.volumeDescription, h('div', { style: STYLES.control },
+            h(Slider, {
+              key: 'slider:volume',
+              field: 'volume',
+              label: text.volumeLabel,
+              min: volumeSpec.min,
+              max: Math.max(volumeSpec.max, volumePosition),
+              step: volumeSpec.step,
+              value: volumePosition,
+              disabled: !enabled('volume') || !soundOn,
+            }),
+            h('span', { style: STYLES.readout }, format(text.percent, { amount: formatAmount(volumePosition) })),
+            soundButton), true)
+
           // The schema decides whether this plugin version can store the two
           // fields at all; only then does the account's phase decide whether the
           // switch may move.
@@ -1789,8 +1902,7 @@ window.__ModuleLoader__.load({
           row('language', text.languageLabel, text.languageDescription, languageControl, false),
           sliderRow(SLIDERS[0], text.activityHoldLabel, text.activityHoldDescription, false),
           sliderRow(SLIDERS[1], text.presenceWindowLabel, text.presenceWindowDescription, false),
-          sliderRow(SLIDERS[2], text.minTurnLabel, text.minTurnDescription, false),
-          sliderRow(SLIDERS[3], text.volumeLabel, text.volumeDescription, true))
+          volumeRow)
 
           const connectorsSection = h('section', {
             key: 'connectors',

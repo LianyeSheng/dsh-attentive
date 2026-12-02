@@ -4,8 +4,8 @@
  * A tool description alone rarely gets picked: the model has no reason to prefer
  * composing a notification over simply answering. {@link NOTIFY_GUIDANCE} is the
  * standing instruction that supplies the reason and the triggers, and
- * {@link DECISION_REMINDER} repeats the choice on every request of a turn until
- * a decision is queued.
+ * {@link DECISION_REMINDER} repeats the choice on every fourth request of a turn
+ * until a decision is queued.
  *
  * Only the lead of a tree may reach the user. A delegated member gets the tool
  * masked out of its tool table and a guard that denies any stale or inherited
@@ -16,6 +16,7 @@ import type { Options } from './config.ts'
 import type { Recorder } from './delivery.ts'
 import { resolveLanguage } from './language.ts'
 import { LEVELS, notificationText } from './notify.ts'
+import type { NotificationText } from './notify.ts'
 import { oneLine, plainText } from './text.ts'
 import type { Agent, Disposer, PluginContext, Session } from './types.ts'
 import type { PendingDecision, TurnQueue } from './turn.ts'
@@ -28,43 +29,26 @@ import type { PendingDecision, TurnQueue } from './turn.ts'
  */
 export const NOTIFY_GUIDANCE = `## Notifying the user
 
-\`notify\` is how you reach a user who is no longer watching this page: one desktop popup carrying the text
-you write. The automatic turn-end notice is only a fallback and reuses your last reply, truncated.
+Every turn ends with a notification decision: call \`notify\` before your final answer. \`notify\` sends one desktop popup;
+don't judge whether the turn was long, whether the result matters, or whether the user is still watching — call it
+every turn and let the plugin's presence detection decide whether the popup is shown. Use \`skip: true\` only when this
+turn should stay silent even if the user is away.
 
-**Every turn ends with a notification decision.** Before you write the final answer, either call
-\`notify\` with a headline and one line of detail, or call \`notify\` with \`skip: true\` when you decided the
-user need not be interrupted. The call is queued and delivered at turn end, so it belongs to the turn that
-finishes the work; saying nothing leaves the decision to the blunt fallback.
-
-Say something when:
-- the turn took a while (a build, a batch, a migration, a long investigation) and its result matters;
-- you are handing back something the user asked to be told about;
-- you are blocked, or you must stop early: put the reason in the body;
-- you delegate work and the user should know it started or finished.
-
-Choose \`skip: true\` for quick answers inside an active conversation, for a turn that only waits on running
-delegated work, and whenever the user is plainly still there and would rather not be interrupted. A failed or
-blocked turn notifies anyway.
-
-**Write it short — the popup is a small bubble.** Start the body with what the user must do next (confirm, choose,
-paste a path); when there is nothing to do, start with the result. One sentence is best, never more than two.
-- \`Confirm and I'll continue with the merge.\`
-- \`Merged to main; 47 tests pass.\`
-The rest belongs in your reply, not in the popup.
-Inside \`run_code\`, call \`tools.notify(...)\` exactly the same way.`
+How: call it once per turn — a repeat call replaces the previous one. Keep the body to one short sentence:
+the user's next action, or the result when there is none. A failed or blocked turn always notifies.`
 
 /**
  * Context shown until this turn's notification decision is made.
  *
  * A tool description is not enough on its own: the model finishes a long turn and
  * simply answers, leaving the user to the truncated fallback. This reminder
- * repeats the choice on every request of the turn and disappears as soon as a
- * decision is queued, so it costs nothing once the model acts.
+ * repeats the choice on every fourth request of the turn and disappears as soon
+ * as a decision is queued, so it costs nothing once the model acts.
  */
-export const DECISION_REMINDER = 'Notification decision pending for this turn: nothing is queued yet. Before your '
-  + 'final answer, call `notify` with a headline and one line of detail if the user should be told, or call '
-  + '`notify` with `skip: true` if they need not be interrupted. Keep the body to one sentence, starting with the '
-  + 'user\'s next action. A failed or blocked turn notifies either way.'
+export const DECISION_REMINDER = 'Notification decision pending: call `notify` with the result before your final answer.'
+
+/** Show the reminder on every fourth request of a turn, not on every one. */
+const REMINDER_EVERY_STEPS = 4
 
 /** What the tool hands back to the Host; `render` turns it into one line. */
 export interface ToolResult {
@@ -82,6 +66,20 @@ export interface ToolResult {
   level?: string
   /** Whether the queued message will play a cue. */
   sound?: boolean
+  /** 1-based index of this call within the turn; 0 when no agent was given. */
+  call?: number
+  /** The still-queued decision this call replaced, if there was one. */
+  previous?: NotifyPrevious
+}
+
+/** The decision a repeat call replaced, flattened for the receipt. */
+export interface NotifyPrevious {
+  /** The earlier call chose silence. */
+  skip: boolean
+  /** Earlier title, empty when the earlier call left the slot to the default. */
+  title: string
+  /** Earlier body, empty when the earlier call left the slot to the default. */
+  body: string
 }
 
 /** One tool definition, as far as this plugin fills it in. */
@@ -106,6 +104,21 @@ interface NotifyInput {
   sound?: unknown
 }
 
+/** The transcript line for one result, in the activation's language. */
+function receiptLine(text: NotificationText, value: ToolResult): string {
+  const call = value.call ?? 0
+  const previous = value.previous
+  if (call > 1 && previous !== undefined) {
+    if (previous.skip) {
+      return value.queued ? text.replacedSkip({ call }) : text.skippedOverSkip({ call })
+    }
+    const title = previous.title === '' ? text.emptySlot : previous.title
+    const body = previous.body === '' ? text.emptySlot : previous.body
+    return value.queued ? text.replaced({ call, title, body }) : text.skippedOver({ call, title, body })
+  }
+  return value.queued ? text.queued({ level: value.level ?? '', sound: value.sound === true }) : text.silent()
+}
+
 /**
  * Register the `notify` tool, when the option leaves it on.
  *
@@ -118,39 +131,34 @@ export function registerNotifyTool(ctx: PluginContext, options: Options, turns: 
   const definition: ToolDefinition = {
     name: 'notify',
     description:
-      'Queue one desktop notification for the end of this turn. Nothing appears while you work: the queued '
-      + 'message is delivered at turn end, replacing the automatic notice, which only reuses your last reply '
-      + 'truncated. Use it when the message matters to someone who may have walked away: the work is done, a build '
-      + 'failed, a decision is needed, or you are about to stop for a while. The popup is `title` then `body`; '
-      + '`title` defaults to this Session title and `body` to the turn summary, so supply whichever slot you want '
-      + 'to write and leave the other out. Keep it small: the bubble is tiny, so the body\'s first sentence is what '
-      + 'the user must do next (confirm, choose, paste a path), or the result when there is no action — one '
-      + 'sentence, never more than two. `level` picks the icon color and the cue; `sound: false` stays silent; '
-      + '`skip: true` queues silence instead.',
+      'Queue one desktop popup for the end of this turn; nothing appears while you work, and the message replaces '
+      + 'the automatic turn-end notice. Call it once per turn with the result. `title` defaults to the Session title, '
+      + '`body` to the turn summary; the body should be one short sentence. `level` picks the icon and cue; '
+      + '`sound: false` silences the cue; `skip: true` queues silence. Only one decision is kept per turn: a repeat '
+      + 'call replaces the previous one, `skip: true` included.',
     parameters: {
       type: 'object',
       properties: {
         title: {
           type: 'string',
-          description: 'Headline shown in bold, at most 120 characters. Defaults to the Session title. Say what happened, not what tool ran.',
+          description: 'Headline, at most 120 characters; defaults to the Session title.',
         },
         body: {
           type: 'string',
-          description: 'The popup body: its first sentence is what the user must do next (confirm, choose, paste a path), or the result when there is no action. One short sentence, at most two; at most 500 characters. Defaults to the turn summary (your last reply, or the error). Plain text; Markdown characters are stripped.',
+          description: 'Body; one short sentence with the next action or the result. At most 500 characters; defaults to the turn summary; plain text.',
         },
         skip: {
           type: 'boolean',
-          description: 'Queue silence instead of a message: nothing is sent and the automatic turn-end notice is '
-            + 'suppressed. Use it when you decided the user need not be interrupted; a failed or blocked turn still notifies.',
+          description: 'Queue silence for this turn; a failed or blocked turn still notifies.',
         },
         level: {
           type: 'string',
           enum: Object.keys(LEVELS),
-          description: 'success (work finished, rising cue), info or warning (needs the user, rubber-band cue), error (failed, falling cue). Defaults to success.',
+          description: 'success, info, warning or error; default success.',
         },
         sound: {
           type: 'boolean',
-          description: 'Play the cue. Defaults to true; silence still respects do-not-disturb.',
+          description: 'Play the cue; default true.',
         },
       },
       additionalProperties: false,
@@ -161,12 +169,7 @@ export function registerNotifyTool(ctx: PluginContext, options: Options, turns: 
         // The transcript line speaks the same language as the popup does.
         const { locale } = resolveLanguage(ctx, options)
         const text = notificationText(locale)
-        return [{
-          type: 'text',
-          text: value.queued
-            ? text.queued({ level: value.level ?? '', sound: value.sound === true })
-            : text.silent(),
-        }]
+        return [{ type: 'text', text: receiptLine(text, value) }]
       },
     },
     isConcurrencySafe: () => true,
@@ -178,15 +181,30 @@ export function registerNotifyTool(ctx: PluginContext, options: Options, turns: 
       const level = typeof input.level === 'string' && Object.hasOwn(LEVELS, input.level) ? input.level : 'success'
       const body = typeof input.body === 'string' ? input.body.slice(0, 500) : ''
       const withSound = input.sound !== false
+      const decision: PendingDecision = skip
+        ? { skip: true }
+        : { title, body, level, withSound }
+      let call = 0
+      let previous: NotifyPrevious | undefined
       if (exec?.agent !== undefined) {
-        const decision: PendingDecision = skip
-          ? { skip: true }
-          : { title, body, level, withSound }
-        turns.setPending(exec.agent.id, decision)
+        const written = turns.setPending(exec.agent.id, decision)
+        call = written.call
+        const before = written.previous
+        if (before !== undefined) {
+          previous = {
+            skip: before.skip === true,
+            title: oneLine(plainText(before.title ?? '')),
+            body: oneLine(plainText(before.body ?? '')),
+          }
+        }
       }
-      return skip
-        ? { queued: false, skipped: true, reason: 'the lead chose not to notify this turn' }
-        : { queued: true, title: plainText(title), body: oneLine(plainText(body)), level, sound: withSound }
+      const result: ToolResult = skip
+        ? { queued: false, skipped: true, reason: 'the lead chose not to notify this turn', call }
+        : { queued: true, title: plainText(title), body: oneLine(plainText(body)), level, sound: withSound, call }
+      // Omit the key entirely when nothing was replaced: an undefined property is
+      // not lossless JSON and breaks tool-result serialization under run_code.
+      if (previous !== undefined) result.previous = previous
+      return result
     },
   }
   ctx.effect(() => ctx.tools.register(definition), 'dsh-attentive notify tool')
@@ -279,7 +297,9 @@ export function registerGuidance(ctx: PluginContext, options: Options, turns: Tu
     interpolate: false,
     text: ({ session }) => {
       if (session === undefined || isMemberSession(session)) return ''
-      return turns.hasPending(session.id) || turns.wasAnnounced(session.id) ? '' : DECISION_REMINDER
+      if (turns.hasPending(session.id) || turns.wasAnnounced(session.id)) return ''
+      // One in four: a quarter of the prompt cost, and the nudge still lands late in the turn.
+      return turns.stepsInTurn(session.id) % REMINDER_EVERY_STEPS === 0 ? DECISION_REMINDER : ''
     },
   }), 'dsh-attentive progress nudge')
 }

@@ -23,7 +23,6 @@
 | `notifyOnAttention` | `true` | `blocked`/`max-tokens`、审批、提问是否通知；置 false 时审批/提问也不消费队列 | 是 | 可 |
 | `notifyOnAborted` | `false` | 手动中断（`aborted`）是否通知；该 outcome 的正文为空 | 是 | 可 |
 | `leadOnly` | `true` | 只允许 lead 通知：成员回合跳过、工具从成员工具栏摘除、guard 拦截 | 否 | 不可 |
-| `minTurnMs` | `0` | 正常结束的自动兜底在回合短于该毫秒数时不发；失败/阻塞/超长和排队消息不受限 | 是 | 可 |
 | `command` | `notify-send` | 仅 Linux：通知可执行文件（名字或绝对路径，不接受参数） | 否 | 不可 |
 | `appName` | `DeepSeek Harness` | 应用名；Linux `-a`，macOS `subtitle`，Windows 忽略 | 否 | 不可 |
 | `urgency` | `normal` | 仅 Linux：`low`/`normal`/`critical`，原样交给 `notify-send -u` | 否 | 不可 |
@@ -37,6 +36,7 @@
 | `sound` | `sounds/bounce.ogg` | 完成音效；空或文件缺失 = 静音 | 否 | 不可 |
 | `soundAttention` | `sounds/spring.ogg` | 等待/阻塞/审批/提问音效 | 否 | 不可 |
 | `soundError` | `sounds/fail.ogg` | 报错音效；空或缺失退回 `soundAttention` | 否 | 不可 |
+| `soundEnabled` | `true` | 全局提醒音开关；关闭后所有 cue 都不播，弹窗、未读标记和飞书副本照常 | 是 | 可 |
 | `volume` | `0.85` | 0–1；Linux/macOS 映射到播放器，Windows 忽略；详情页显示 0–100% | 是 | 可 |
 | `player` | `''` | 仅 Linux：播放器命令；空则探测 `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | 否 | 不可 |
 | `respectDnd` | `true` | 勿扰时只静音、弹窗照发；false 则完全不探测勿扰 | 是 | 可 |
@@ -48,7 +48,7 @@
 | `watchPresence` | `true` | 是否订阅并应用 presence；false 时心跳流不订阅，通知永不被 presence 拦 | 否 | 不可 |
 | `suppressWhileChildrenRun` | `true` | 回合结束时若还有子代在跑，自动兜底静音；排队消息照发 | 是 | 可 |
 | `presenceWindowMs` | `1500` | Host 心跳有效期（毫秒）；客户端每 1 秒上报一次 | 是 | 可 |
-| `activityHoldMs` | `30000` | 浏览器活动保持窗口（毫秒）；Host 不读，客户端每拍现读 | 是 | 可 |
+| `activityHoldMs` | `6000` | 浏览器活动保持窗口（毫秒）；Host 不读，客户端每拍现读 | 是 | 可 |
 | `debugPresence` | `false` | 仅页面：详情页开发者区显示实时心跳判定；Host 不读 | 是 | 可 |
 | `labelMaxChars` | `40` | Session 标题（含首个 prompt 回退）最多保留多少字 | 否 | 不可 |
 | `detailMaxChars` | `180` | 自动正文、错误信息、问题、审批原因的截断长度；固定的阻塞/超长文案本身很短，不经过它 | 否 | 不可 |
@@ -57,7 +57,7 @@
 
 ## 3. volatile 语义
 
-14 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`minTurnMs`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
+14 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`respectDnd`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
 
 - **为什么只有这 14 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
 - **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
@@ -119,12 +119,10 @@ activityHoldMs: 300000
 **只要弹窗、不要声音**
 
 ```yaml
-sound: ''
-soundAttention: ''
-soundError: ''
+soundEnabled: false
 ```
 
-`respectDnd` 只影响声音，不影响弹窗；`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn。`soundError` 为空时会回退 `soundAttention`，所以三个都要清。
+`respectDnd` 也只影响声音、弹窗照发，但它跟随系统；`soundEnabled: false` 是无条件的。两种都照样发弹窗、未读标记和飞书副本。`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundEnabled: false` 直接跳过 cue 和勿扰探测，同时保留已选音量。`soundError` 为空时会回退 `soundAttention`。
 
 **离开电脑也想收到**：`feishuSend: true`、`feishuTarget: ''`；先确认飞书连接器已授权，接收者留空就发给登录账号本人。
 

@@ -23,7 +23,6 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `notifyOnAttention` | `true` | Whether `blocked`/`max-tokens`, approvals and questions notify; when false, approvals and questions do not consume the queue either | yes | yes |
 | `notifyOnAborted` | `false` | Whether a manual interrupt (`aborted`) notifies; the body for that outcome is empty | yes | yes |
 | `leadOnly` | `true` | Only the lead may notify: member turns are skipped, the tool is removed from member toolbars, and the guard blocks it | no | no |
-| `minTurnMs` | `0` | The automatic fallback for a normal completion is not sent when the turn is shorter than this many milliseconds; failures, blocks, max-tokens and queued messages are not limited | yes | yes |
 | `command` | `notify-send` | Linux only: the notification executable (a name or an absolute path; arguments are not accepted) | no | no |
 | `appName` | `DeepSeek Harness` | Application name; Linux `-a`, macOS `subtitle`, ignored on Windows | no | no |
 | `urgency` | `normal` | Linux only: `low`/`normal`/`critical`, passed to `notify-send -u` as-is | no | no |
@@ -37,6 +36,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `sound` | `sounds/bounce.ogg` | Completion sound; empty or a missing file = silent | no | no |
 | `soundAttention` | `sounds/spring.ogg` | Waiting/blocked/approval/question sound | no | no |
 | `soundError` | `sounds/fail.ogg` | Error sound; empty or missing falls back to `soundAttention` | no | no |
+| `soundEnabled` | `true` | Global cue switch; off silences every cue while the popup, the unread mark and the Feishu copy still go out | yes | yes |
 | `volume` | `0.85` | 0–1; mapped to the player on Linux/macOS, ignored on Windows; the detail page shows 0–100% | yes | yes |
 | `player` | `''` | Linux only: the player command; when empty, probes `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | no | no |
 | `respectDnd` | `true` | Under Do Not Disturb only the sound is muted and the popup still fires; when false, Do Not Disturb is not probed at all | yes | yes |
@@ -48,7 +48,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `watchPresence` | `true` | Whether to subscribe to and apply presence; when false, the heartbeat stream is not subscribed and notifications are never blocked by presence | no | no |
 | `suppressWhileChildrenRun` | `true` | When a turn ends with children still running, the automatic fallback is muted; queued messages are still sent | yes | yes |
 | `presenceWindowMs` | `1500` | Host heartbeat validity in milliseconds; the client reports once per second | yes | yes |
-| `activityHoldMs` | `30000` | Browser activity hold window in milliseconds; the Host does not read it, the client reads it fresh on every tick | yes | yes |
+| `activityHoldMs` | `6000` | Browser activity hold window in milliseconds; the Host does not read it, the client reads it fresh on every tick | yes | yes |
 | `debugPresence` | `false` | Page only: shows the live heartbeat verdict in the detail page's developer area; the Host does not read it | yes | yes |
 | `labelMaxChars` | `40` | How many characters of the session title to keep at most (including the fallback to the first prompt) | no | no |
 | `detailMaxChars` | `180` | Truncation length for automatic bodies, error messages, questions and approval reasons; the fixed blocked/max-tokens copy is itself very short and does not pass through it | no | no |
@@ -57,7 +57,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 
 ## 3. volatile semantics
 
-The 14 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `minTurnMs`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
+The 14 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `respectDnd`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
 
 - **Why only these 14 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
 - **Why a write takes effect immediately**: the settings service writes the new value into the profile's settings document and updates the plugin row's volatile reference; the Host re-resolves it through `options.current()` on every decision, and the client receives the pushed `SyncedConfigRef`. Neither a plugin reload nor a page refresh is needed.
@@ -119,12 +119,10 @@ Five minutes without touching the mouse still counts as watching. Conversely, `w
 **Popups only, no sound**
 
 ```yaml
-sound: ''
-soundAttention: ''
-soundError: ''
+soundEnabled: false
 ```
 
-`respectDnd` affects only the sound, not the popup; `volume: 0` still spawns the player, and only an empty path truly does not spawn one. When `soundError` is empty it falls back to `soundAttention`, so all three must be cleared.
+`respectDnd` also mutes only the sound and keeps the popup, but it follows the system; `soundEnabled: false` is unconditional. Either way the popup, the unread mark and the Feishu copy still go out. `volume: 0` still spawns the player, and only an empty path truly does not spawn one; `soundEnabled: false` skips the cue and the DND probe entirely while keeping the chosen level. When `soundError` is empty it falls back to `soundAttention`.
 
 **Still receive them while away from the computer**: `feishuSend: true`, `feishuTarget: ''`; first confirm the Feishu connector is authorized, and an empty recipient sends to the signed-in account itself.
 
