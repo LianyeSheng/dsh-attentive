@@ -1,5 +1,5 @@
 /**
- * The detail-page panel: one Section component assembled from four renderers.
+ * The detail-page panel: one Section component assembled from five renderers.
  *
  * Each renderer owns one group and receives the same SectionContext; the
  * component itself only subscribes to the panel, decides ownership and draws
@@ -14,6 +14,7 @@ import { createControls, createSlider, type SectionContext } from './controls.js
 import { uiText } from './copy.js'
 import { renderConnectorsSection } from './sections/connectors.js'
 import { renderDeveloperSection } from './sections/developer.js'
+import { renderDndSection } from './sections/dnd.js'
 import { renderNotificationsSection } from './sections/notifications.js'
 import { renderSettingsSection } from './sections/settings.js'
 import { STYLES } from './styles.js'
@@ -27,7 +28,7 @@ export function createSection(
   const Slider = createSlider(React, panel)
 
   /**
-   * The panel itself: four sections under the detail page's own content.
+   * The panel itself: five sections under the detail page's own content.
    *
    * Rendered for this bundle's page (and this bundle's row page) and for
    * nothing else; another plugin's page gets `null`.
@@ -53,6 +54,7 @@ export function createSection(
     const settingsSection = renderSettingsSection(ctx)
     const connectorsSection = renderConnectorsSection(ctx)
     const notificationsSection = renderNotificationsSection(ctx)
+    const dndSection = renderDndSection(ctx)
     const developerSection = renderDeveloperSection(ctx)
 
     // No hint while the first read is in flight: a flash of "cannot change"
@@ -63,8 +65,8 @@ export function createSection(
       : null
 
     return notice === null
-      ? [settingsSection, connectorsSection, notificationsSection, developerSection]
-      : [notice, settingsSection, connectorsSection, notificationsSection, developerSection]
+      ? [settingsSection, connectorsSection, notificationsSection, dndSection, developerSection]
+      : [notice, settingsSection, connectorsSection, notificationsSection, dndSection, developerSection]
   }
 
   return Section

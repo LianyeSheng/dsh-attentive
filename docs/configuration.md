@@ -13,7 +13,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 
 ## 2. All 39 settings
 
-"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 16 settings.
+"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the five control groups on the detail page. The two are exactly the same set of 16 settings.
 
 | Key | Default | Description | volatile | Panel |
 | --- | --- | --- | --- | --- |

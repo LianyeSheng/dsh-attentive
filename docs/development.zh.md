@@ -25,7 +25,7 @@
 | 文件 | 项数 | 测什么 | 怎样伪造 DSH / 桌面 |
 | --- | --- | --- | --- |
 | `plugin.test.js` | 75 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；真实 spawn `true` 当通知/播放器；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
-| `client.test.js` | 44 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
+| `client.test.js` | 44 | 心跳 store、每秒 mark、五组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
 | `platform.test.js` | 39 | macOS/Windows 纯 argv/脚本构造、真实 spawn 路径、DND、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript, defaults, afplay })` 指过去；不碰真实桌面 |
 | `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
 | `notify.test.js` | 33 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、DND 输出、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
@@ -33,7 +33,7 @@
 
 **DSH 的伪造方式**：`plugin.test.js` 的 `ctx` 实现 `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`；`inject(['settings'], cb)` 在服务缺失时不调用 `cb`，与 Cordis 的“child 保持 pending”一致。`activate(ctx, config, { connector })` 让测试替换飞书通道，其余（options、presence、turn、delivery）保持 Host 真实接线。
 
-**真实 schemastery / Cordis 的冒烟**：仓库测试**不**加载真实 Cordis，也没有用真实 schemastery 注册插件。`Config` 通过 `process.argv[1]` 解析 DSH 的 `@deepseek-ai/schemastery`，裸 `node --test` 下解析不到，所以 `Config === undefined`，`test/notify.test.js` 里 schema 断言用 `if (Config !== undefined)` 包住；真实 DSH 里才有表单。要冒烟真实环境，构建后把目录装进一个 profile、重载插件、打开详情页看四组控件和 `debugPresence` 指示器，并配一个 `debugLog` 看 `locale`/`sent` 行。
+**真实 schemastery / Cordis 的冒烟**：仓库测试**不**加载真实 Cordis，也没有用真实 schemastery 注册插件。`Config` 通过 `process.argv[1]` 解析 DSH 的 `@deepseek-ai/schemastery`，裸 `node --test` 下解析不到，所以 `Config === undefined`，`test/notify.test.js` 里 schema 断言用 `if (Config !== undefined)` 包住；真实 DSH 里才有表单。要冒烟真实环境，构建后把目录装进一个 profile、重载插件、打开详情页看五组控件和 `debugPresence` 指示器，并配一个 `debugLog` 看 `locale`/`sent` 行。
 
 ## 3. 加东西的步骤
 

@@ -16,6 +16,7 @@ export interface UiCopy {
   /** Also the slot entry's label and the reuse of it as the first section title. */
   readonly settingsTitle: string
   readonly notificationsTitle: string
+  readonly dndTitle: string
   readonly developerTitle: string
   readonly languageLabel: string
   readonly languageDescription: string
@@ -75,6 +76,7 @@ export interface UiCopy {
 export const UI_TEXT: LocalizedText<UiCopy> = {
   settingsTitle: { zh: "设置", en: "Settings" },
   notificationsTitle: { zh: "通知", en: "Notifications" },
+  dndTitle: { zh: "勿扰时通知", en: "During Do Not Disturb" },
   developerTitle: { zh: "开发者", en: "Developer" },
   languageLabel: { zh: "语言", en: "Language" },
   languageDescription: { zh: "插件自己写的文字语言；自动跟随 DSH 界面", en: "Language of the text this plugin writes; Auto follows the DSH interface" },

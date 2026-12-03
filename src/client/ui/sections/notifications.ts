@@ -1,4 +1,4 @@
-/** The Notifications section: the outcome, silence and Do Not Disturb exception switches. */
+/** The Notifications section: the outcome and silence switches. */
 
 import type { UiCopy } from '../copy.js'
 import type { SectionContext } from '../controls.js'

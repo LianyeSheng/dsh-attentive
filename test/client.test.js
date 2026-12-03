@@ -907,22 +907,24 @@ test('settings are not read until the bundle detail page opens', async () => {
   }
 })
 
-test('the four section titles follow the interface language', async () => {
+test('the five section titles follow the interface language', async () => {
   const run = start()
   try {
     const zh = await open(run)
-    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(zh.text, /设置/)
     assert.match(zh.text, /连接器/)
     assert.match(zh.text, /通知/)
+    assert.match(zh.text, /勿扰时通知/)
     assert.match(zh.text, /开发者/)
 
     run.setLocale('en')
     const en = render(run)
-    assert.deepEqual(en.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(en.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(en.text, /Settings/)
     assert.match(en.text, /Connectors/)
     assert.match(en.text, /Notifications/)
+    assert.match(en.text, /During Do Not Disturb/)
     assert.match(en.text, /Developer/)
     assert.doesNotMatch(en.text, /连接器/)
     assert.doesNotMatch(en.text, /开发者/)
@@ -942,7 +944,7 @@ test('the plugin language setting overrides the interface language', async () =>
   }
 })
 
-test('the controls cover every field in the settings, connectors, notifications and developer sections', async () => {
+test('the controls cover every field in the settings, connectors, notifications, DND and developer sections', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -956,13 +958,13 @@ test('the controls cover every field in the settings, connectors, notifications 
       'notifyOnError',
       'notifyOnAttention',
       'notifyOnAborted',
+      'suppressWhileChildrenRun',
       'dndNotifyCompleted',
       'dndNotifyBlocked',
       'dndNotifyError',
-      'suppressWhileChildrenRun',
       'debugPresence',
     ])
-    assert.equal(view.switches.length, 10, '飞书开关、八个通知开关加调试模式')
+    assert.equal(view.switches.length, 10, '飞书开关、五个通知开关、三个勿扰开关加调试模式')
     assert.match(view.text, /勿扰时仍提醒任务完成/)
     assert.match(view.text, /勿扰时仍提醒阻塞/)
     assert.match(view.text, /勿扰时仍提醒出错/)
@@ -1328,7 +1330,7 @@ test('without connector support the connector section disables and explains why'
   const run = start()
   try {
     const zh = await open(run)
-    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(zh.text, /连接器/)
     assert.match(zh.text, /飞书提醒/)
     assert.match(zh.text, /通过已授权的飞书连接器再发一份提醒/)

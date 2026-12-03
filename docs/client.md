@@ -2,14 +2,14 @@
 
 English | [中文](/docs/client.zh.md)
 
-This document answers: how the browser half's source is split between `src/client/core/` and `src/client/ui/`, how the build concatenates it into the single `dist/client.js` static script, how it registers through the DSH module loader, what the presence store's contract is, how the detail page's four control groups read and write settings, how connector-group gating works, and what it degrades to when there is no settings service. For the Host-side decisions see `docs/architecture.md` and `docs/modules.md`.
+This document answers: how the browser half's source is split between `src/client/core/` and `src/client/ui/`, how the build concatenates it into the single `dist/client.js` static script, how it registers through the DSH module loader, what the presence store's contract is, how the detail page's five control groups read and write settings, how connector-group gating works, and what it degrades to when there is no settings service. For the Host-side decisions see `docs/architecture.md` and `docs/modules.md`.
 
 ## 1. Source layout and the single-file build
 
 `package.json` declares `dsh.client = { platform: 'web', immediately: true }`, and `exports['./client']` points at `dist/client.js`. The browser module loader loads this file as a static script, and the conventions are:
 
 - **Source is split; the build emits one script.** `tsconfig.client.json` compiles `src/client.ts` plus `src/client/**/*.ts` with `module: ESNext`, `lib: DOM`, `types: []` and `strict: true`; `tsconfig.json` excludes `src/client/**` so the Host build never sees these modules. `scripts/build-client-bundle.mjs` concatenates the compiled modules in dependency order, strips their top-level `import`/`export` (type-only imports are already erased), injects the generic `localizeText`/`resolveLocale` runtime from `dist/i18n.js`, writes the single `dist/client.js`, and removes the `dist/client/` intermediates. The build rejects any remaining top-level import/export or duplicate top-level name, so the final file is still a classic script with no runtime import/export and no JSX. `pnpm run build` runs the two tsc passes and then that script.
-- **Source layout.** `src/client.ts` is the entry (`window.__ModuleLoader__.load`, `apply`, the heartbeat listeners, the panel subscriptions and the slot registration). `src/client/core/` holds `constants`, `types`, `helpers`, `connectors`, `presence`, `panel-model` (snapshot, sliders, fallbacks and unit conversions) and `panel` (the settings store and connector account stream). `src/client/ui/` holds `copy`, `styles`, `controls` (shared rows, switches and the slider), `section` (the orchestrator) and `sections/{settings,connectors,notifications,developer}`. The `Window` augmentation lives in `core/types.ts`.
+- **Source layout.** `src/client.ts` is the entry (`window.__ModuleLoader__.load`, `apply`, the heartbeat listeners, the panel subscriptions and the slot registration). `src/client/core/` holds `constants`, `types`, `helpers`, `connectors`, `presence`, `panel-model` (snapshot, sliders, fallbacks and unit conversions) and `panel` (the settings store and connector account stream). `src/client/ui/` holds `copy`, `styles`, `controls` (shared rows, switches and the slider), `section` (the orchestrator) and `sections/{settings,connectors,notifications,dnd,developer}`. The `Window` augmentation lives in `core/types.ts`.
 - The module body calls `window.__ModuleLoader__.load` immediately when it runs:
 
 ```js
@@ -101,7 +101,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 - `subject` is passed in by the page; `Section` renders only when `subject.pkg?.name === 'dsh-attentive'`, and returns `null` for another plugin's page. Both the bundle page and the row page hit it (both carry `pkg`), and `subject.kind` is not restricted.
 - The component reads the whole `PanelSnapshot` with `React.useSyncExternalStore(panel.subscribe, panel.getSnapshot)`; only on the first render into this plugin's page does `panel.begin()` start `describe()` (nobody else pays one serialization cost for this page).
-- Four section groups, in a fixed order:
+- Five section groups, in a fixed order:
 
 | Section | Fields | Controls |
 | --- | --- | --- |
@@ -109,7 +109,8 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | Settings | `activityHoldMs`, `presenceWindowMs` | two range sliders, showing seconds each |
 | Settings | `volume` | a percentage slider; the speaker button on its right toggles `soundEnabled`, and the slider is disabled while muted |
 | Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
-| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `dndNotifyCompleted`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun` | eight switches, in array order |
+| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `suppressWhileChildrenRun` | five switches, in array order |
+| During Do Not Disturb | `dndNotifyCompleted`, `dndNotifyBlocked`, `dndNotifyError` | three switches, in array order |
 | Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
 - Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
@@ -184,7 +185,7 @@ The order of one open/write is: `Section` renders for the first time with a matc
 
 ## 8. Failure modes and tests
 
-- **No settings service**: `status = 'unavailable'`, the four section groups still render (switches/sliders/text box disabled, the connector group shows its own hint or stays disabled), and the heartbeat and developer indicator keep working; the "完全没有设置服务时，心跳仍然照常上报" case in `test/client.test.js` pins this.
+- **No settings service**: `status = 'unavailable'`, the five section groups still render (switches/sliders/text box disabled, the connector group shows its own hint or stays disabled), and the heartbeat and developer indicator keep working; the "完全没有设置服务时，心跳仍然照常上报" case in `test/client.test.js` pins this.
 - **Namespace not found or `describe` fails**: `status = 'unavailable'`, and only the hint copy changes; when `writable === false`, `status = 'ready'` but every field is disabled. Neither case throws outside the page.
 - **Write failure/conflict**: a conflict retries only once, and after a failure the optimistic value stays with the reason shown below the row; a failed Remote call never bubbles up as an unhandled rejection.
 - **Connector stream unavailable/timed out/empty**: these land on `no-connectors`/`disconnected`/`not-installed`, the switch stays disabled, and the hint line says what to do next; the 5-second first-frame timeout aborts the current stream, and the next mount retries, so there is no infinite wait.
@@ -193,14 +194,14 @@ The order of one open/write is: `Section` renders for the first time with a matc
 - **Load failure**: the module body calls `window.__ModuleLoader__` at load time, so a missing `window` throws during import; if `factory` cannot get React from `require('react')` it throws during activation. Both are environment problems, not runtime degradation points.
 - **Known limitations**: the panel copy (`UI_TEXT`) and its `UiCopy` shape live in `src/client/ui/copy.ts`; the table compiles into `dist/client.js` and does not come from `locale/*.json`, so changing the copy means changing the `zh`/`en` pair in `src/client/ui/copy.ts` and rebuilding. The build injects only the generic `localizeText`/`resolveLocale` runtime from the Host. Rows with slots are plain `{name}`/`{seconds}` templates that the client fills through its `format` helper, not formatter functions. The client handles only volatile fields, and non-volatile fields are never writable from the panel. The `value` read by `describe` may be stale because another page changed it, but `display` prefers the pushed config ref, so what it shows is still current.
 
-The tests are concentrated in `test/client.test.js` (44 items): `createPage` fakes `window/document/__ModuleLoader__/Date.now/setInterval`, `createReactHarness` renders a tree with a fake React and records effects/subscriptions, the `settings` parameter has the three modes `'remote'`, `'get'` and `'absent'`, `connectorAccounts` can inject an account stream, absence or a timeout, and `OWN_SUBJECT` is fixed to `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`. The assertions cover gating events, the per-second mark, the heartbeat without settings, the four control groups, language switching, write revision/conflict retry/failure degradation, connector gating and teardown.
+The tests are concentrated in `test/client.test.js` (44 items): `createPage` fakes `window/document/__ModuleLoader__/Date.now/setInterval`, `createReactHarness` renders a tree with a fake React and records effects/subscriptions, the `settings` parameter has the three modes `'remote'`, `'get'` and `'absent'`, `connectorAccounts` can inject an account stream, absence or a timeout, and `OWN_SUBJECT` is fixed to `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`. The assertions cover gating events, the per-second mark, the heartbeat without settings, the five control groups, language switching, write revision/conflict retry/failure degradation, connector gating and teardown.
 
 | Test group | Behavior pinned |
 | --- | --- |
 | heartbeat | mark only when visible/focused/active all hold; hold expiry stops the mark; the hold value is read fresh every beat; no mark without a main-view Session; the mark payload is acknowledge |
 | listeners | the eight events' target/type/passive/capture match the code; the cleanup function removes the timer and every listener |
 | panel subject | another plugin's subject returns `null`; a detail page that was never opened does not `describe` |
-| panel controls | the four section groups' titles and language switching; all 16 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
+| panel controls | the five section groups' titles and language switching; all 16 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
 | settings write | switch/language segment writes carry the revision; a conflict re-describes and retries once; the returned new revision serves the next write; a namespace exposed through `ctx.get` is writable too |
 | settings absent | with no settings service the controls are disabled with a hint and the heartbeat carries on; a missing namespace degrades the same way; only volatile fields are writable |
 | connector gate | no `connectorAccounts` → `no-connectors`; a stream without a Feishu entry → `not-installed`; only `connected` lets the switch move; `checking`/`disconnected`/the 5-second timeout/a stream throw each have their own hint; a schema missing the fields → `unsupported`; unmount aborts the account stream |

@@ -111,10 +111,14 @@ export const NOTIFICATION_FIELDS: readonly string[] = [
   'notifyOnError',
   'notifyOnAttention',
   'notifyOnAborted',
+  'suppressWhileChildrenRun',
+]
+
+/** The switches the "During Do Not Disturb" section renders, top to bottom. */
+export const DND_FIELDS: readonly string[] = [
   'dndNotifyCompleted',
   'dndNotifyBlocked',
   'dndNotifyError',
-  'suppressWhileChildrenRun',
 ]
 
 /**

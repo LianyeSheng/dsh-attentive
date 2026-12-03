@@ -29,6 +29,7 @@ const CLIENT_MODULES = [
   'client/ui/sections/settings.js',
   'client/ui/sections/connectors.js',
   'client/ui/sections/notifications.js',
+  'client/ui/sections/dnd.js',
   'client/ui/sections/developer.js',
   'client/ui/section.js',
 ]

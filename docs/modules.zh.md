@@ -290,6 +290,6 @@
 
 ## 半边指针
 
-`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与四组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与五组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
 
 下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。
