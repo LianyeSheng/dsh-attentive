@@ -270,11 +270,12 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     // announce itself, so it always falls back; the lead's choice only silences
     // a normal finish.
     const autoOutcome = outcome === 'error' || outcome === 'blocked' || outcome === 'max-tokens'
-    // Only the two outcomes the settings name may break through do-not-disturb;
-    // a truncation or an abort stays silent while the system is quiet.
-    const dndException: 'blocked' | 'error' | undefined = outcome === 'blocked'
-      ? 'blocked'
-      : outcome === 'error' ? 'error' : undefined
+    // Only the three outcomes the settings name may break through
+    // do-not-disturb; a truncation or an abort stays silent while the system is
+    // quiet.
+    const dndException: 'completed' | 'blocked' | 'error' | undefined = outcome === 'completed'
+      ? 'completed'
+      : outcome === 'blocked' ? 'blocked' : outcome === 'error' ? 'error' : undefined
     state.detail = ''
     // The turn's own default, computed once: a slot the lead left out falls
     // back to it, and it carries the outcome's icon and cue.

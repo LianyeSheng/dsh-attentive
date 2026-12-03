@@ -13,7 +13,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/` (the Host plus a single-file client; the build concatenates the `src/client/` modules, injects the generic text resolver and removes the intermediates) |
 | `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
-| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 242 pass** |
+| `pnpm test` | Runs `build` first, then `node --test test/`; currently **all 241 pass** |
 | `node --test test/` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
 | `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
 | `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |

@@ -275,7 +275,7 @@ const SCHEMA_FIELDS = {
   notifyOnError: { type: 'boolean', meta: { default: true } },
   notifyOnAttention: { type: 'boolean', meta: { default: true } },
   notifyOnAborted: { type: 'boolean', meta: { default: false } },
-  respectDnd: { type: 'boolean', meta: { default: true } },
+  dndNotifyCompleted: { type: 'boolean', meta: { default: false } },
   dndNotifyBlocked: { type: 'boolean', meta: { default: false } },
   dndNotifyError: { type: 'boolean', meta: { default: false } },
   suppressWhileChildrenRun: { type: 'boolean', meta: { default: true } },
@@ -956,13 +956,14 @@ test('the controls cover every field in the settings, connectors, notifications 
       'notifyOnError',
       'notifyOnAttention',
       'notifyOnAborted',
-      'respectDnd',
+      'dndNotifyCompleted',
       'dndNotifyBlocked',
       'dndNotifyError',
       'suppressWhileChildrenRun',
       'debugPresence',
     ])
     assert.equal(view.switches.length, 10, '飞书开关、八个通知开关加调试模式')
+    assert.match(view.text, /勿扰时仍提醒任务完成/)
     assert.match(view.text, /勿扰时仍提醒阻塞/)
     assert.match(view.text, /勿扰时仍提醒出错/)
     assert.equal(view.field('feishuSend').props.disabled, true, '没有连接器时飞书开关禁用')

@@ -109,7 +109,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | Settings | `activityHoldMs`, `presenceWindowMs` | two range sliders, showing seconds each |
 | Settings | `volume` | a percentage slider; the speaker button on its right toggles `soundEnabled`, and the slider is disabled while muted |
 | Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
-| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `respectDnd`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun` | eight switches, in array order |
+| Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `dndNotifyCompleted`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun` | eight switches, in array order |
 | Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
 - Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.

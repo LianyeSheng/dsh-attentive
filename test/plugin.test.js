@@ -450,9 +450,19 @@ test('do-not-disturb suppresses the whole reminder', async () => {
   const records = await waitForEvent(app.log, 'dnd-skipped')
   app.dispose()
 
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, null)
+  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, 'completed')
   assert.equal(records.some((record) => record.event === 'sent'), false, 'no popup')
   assert.equal(records.some((record) => record.event === 'sound-played'), false, 'no cue')
+})
+
+test('the completed exception lets a normal finish through do-not-disturb', async () => {
+  const app = harness({ dndCommand: dndProbe('true'), dndNotifyCompleted: true })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
+  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'sound-played'])
+  app.dispose()
+
+  assert.equal(records.find((record) => record.event === 'dnd-bypassed').outcome, 'completed')
+  assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/bounce\.ogg$/)
 })
 
 test('do-not-disturb off delivers the reminder as usual', async () => {
@@ -474,16 +484,6 @@ test('a missing do-not-disturb probe fails open and still plays', async () => {
   assert.ok(records.some((record) => record.event === 'dnd-probe-failed'))
   assert.ok(records.some((record) => record.event === 'sent'))
   assert.ok(records.some((record) => record.event === 'sound-played'))
-})
-
-test('respectDnd false skips probing entirely', async () => {
-  const app = harness({ respectDnd: false, dndCommand: dndProbe('true') })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
-  const records = await waitForEvents(app.log, ['sent', 'sound-played'])
-  app.dispose()
-
-  assert.ok(records.some((record) => record.event === 'sound-played'), 'sound plays even if DND says on')
-  assert.equal(records.some((record) => record.event === 'sound-skipped'), false)
 })
 
 test('a blocked turn stays silent under do-not-disturb by default', async () => {
@@ -1610,21 +1610,6 @@ test('the wait-on-workers rule is read live too', async () => {
   app.dispose()
 
   assert.equal(records.filter((record) => record.event === 'sent').length, 1, 'the rule no longer holds back the notice')
-})
-
-test('switching do-not-disturb back on suppresses the next reminder', async () => {
-  const respectDnd = liveRef(false)
-  const app = harness({ respectDnd, dndCommand: dndProbe('true') })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 72, reason: { kind: 'completed' } } })
-  const first = await waitForEvents(app.log, ['sent', 'sound-played'])
-  assert.equal(first.some((record) => record.event === 'dnd-skipped'), false, 'respectDnd false delivers even when the probe says on')
-
-  respectDnd.set(true)
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 73, reason: { kind: 'completed' } } })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.filter((record) => record.event === 'sent').length, 1, 'the later reminder was held back')
 })
 
 /*

@@ -65,8 +65,8 @@ try {
     soundEnabled: z.boolean().default(true)
       .description('Play the reminder cue. Turning it off silences every cue while the popup, the unread mark and the Feishu copy still go out.')
       .volatile(),
-    respectDnd: z.boolean().default(true)
-      .description('Suppress the whole reminder while do-not-disturb is on: no popup, no cue and no Feishu copy. The two dndNotify switches can still let blocked or failed turns through.')
+    dndNotifyCompleted: z.boolean().default(false)
+      .description('During do-not-disturb, still notify when a turn completes normally.')
       .volatile(),
     dndNotifyBlocked: z.boolean().default(false)
       .description('During do-not-disturb, still notify when a turn is blocked or waits for an approval or an answer.')
@@ -123,7 +123,8 @@ export interface Options {
   soundEnabled: boolean
   volume: number
   player: string
-  respectDnd: boolean
+  /** Break through do-not-disturb for normally completed turns. */
+  dndNotifyCompleted: boolean
   /** Break through do-not-disturb for blocked turns and blocking requests. */
   dndNotifyBlocked: boolean
   /** Break through do-not-disturb for failed turns. */
@@ -176,9 +177,9 @@ export const DEFAULTS: Options = {
   soundEnabled: true,
   volume: 0.85,
   player: '',
-  respectDnd: true,
-  // The two exceptions stay off, so turning do-not-disturb on mutes every
-  // reminder unless the user opts a blocked or failed turn back in.
+  // Do-not-disturb is always respected; these three exceptions stay off, so
+  // every reminder is held back unless the user opts that outcome back in.
+  dndNotifyCompleted: false,
   dndNotifyBlocked: false,
   dndNotifyError: false,
   dndCommand: '',

@@ -45,7 +45,7 @@ export interface UiCopy {
   readonly notifyOnError: string
   readonly notifyOnAttention: string
   readonly notifyOnAborted: string
-  readonly respectDnd: string
+  readonly dndNotifyCompleted: string
   readonly dndNotifyBlocked: string
   readonly dndNotifyError: string
   readonly suppressWhileChildrenRun: string
@@ -103,7 +103,7 @@ export const UI_TEXT: LocalizedText<UiCopy> = {
   notifyOnError: { zh: "出错时提醒", en: "Notify when a turn fails" },
   notifyOnAttention: { zh: "需要你时提醒", en: "Notify when a turn needs you" },
   notifyOnAborted: { zh: "中断时提醒", en: "Notify when a turn is interrupted" },
-  respectDnd: { zh: "勿扰时不提醒", en: "Do not notify during Do Not Disturb" },
+  dndNotifyCompleted: { zh: "勿扰时仍提醒任务完成", en: "Still notify completed turns during Do Not Disturb" },
   dndNotifyBlocked: { zh: "勿扰时仍提醒阻塞", en: "Still notify blocked turns during Do Not Disturb" },
   dndNotifyError: { zh: "勿扰时仍提醒出错", en: "Still notify errors during Do Not Disturb" },
   suppressWhileChildrenRun: { zh: "等子代理时静音", en: "Stay silent while child agents run" },

@@ -39,7 +39,7 @@
 | `soundEnabled` | `true` | 全局提醒音开关；关闭后所有 cue 都不播，弹窗、未读标记和飞书副本照常 | 是 | 可 |
 | `volume` | `0.85` | 0–1；Linux/macOS 映射到播放器，Windows 忽略；详情页显示 0–100% | 是 | 可 |
 | `player` | `''` | 仅 Linux：播放器命令；空则探测 `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | 否 | 不可 |
-| `respectDnd` | `true` | 勿扰时整条提醒都不发：无弹窗、无提示音、无飞书副本；false 则完全不探测勿扰 | 是 | 可 |
+| `dndNotifyCompleted` | `false` | 勿扰时仍发正常完成的回合 | 是 | 可 |
 | `dndNotifyBlocked` | `false` | 勿扰时仍发阻塞回合，以及阻塞中的审批/提问请求 | 是 | 可 |
 | `dndNotifyError` | `false` | 勿扰时仍发出错回合 | 是 | 可 |
 | `dndCommand` | `''` | 仅 Linux：替换勿扰探测**可执行文件**；空用内置 quickshell 探测 | 否 | 不可 |
@@ -59,7 +59,7 @@
 
 ## 3. volatile 语义
 
-16 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
+16 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`dndNotifyCompleted`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
 
 - **为什么只有这 16 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
 - **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
@@ -124,7 +124,7 @@ activityHoldMs: 300000
 soundEnabled: false
 ```
 
-`soundEnabled: false` 只关掉所有 cue，弹窗、未读标记和飞书副本照常；勿扰仍要探测，因为它门控整条提醒。`respectDnd: true` 时系统一进勿扰就压掉弹窗、cue 和飞书副本，`dndNotifyBlocked` / `dndNotifyError` 再把阻塞回合和出错回合（含阻塞中的审批/提问）单独放回来。`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundError` 为空时会回退 `soundAttention`。
+`soundEnabled: false` 只关掉所有 cue，弹窗、未读标记和飞书副本照常；勿扰始终要探测，因为它门控整条提醒。系统一进勿扰就压掉弹窗、cue 和飞书副本，`dndNotifyCompleted` / `dndNotifyBlocked` / `dndNotifyError` 再把完成、阻塞、出错这几类结果单独放回来（阻塞中的审批/提问按阻塞算）。`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundError` 为空时会回退 `soundAttention`。
 
 **离开电脑也想收到**：`feishuSend: true`、`feishuTarget: ''`；先确认飞书连接器已授权，接收者留空就发给登录账号本人。
 

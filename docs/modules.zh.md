@@ -85,28 +85,28 @@
   8. `plan === null` → 返回（结果开关决定静默）。
   9. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`，返回。
   10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`。
-- **勿扰例外跟着结果走**：步骤 6 和 10 传 `dndException = blocked | error | undefined`（阻塞回合为 `blocked`，出错为 `error`，完成/截断/中断为 `undefined`）。`observeApproval` 与 `observeQuestion` 传 `blocked`，因为用户正是被这个请求阻塞。`delivery` 只有在对应的 `dndNotifyBlocked`/`dndNotifyError` 开关打开时才真正放行。
-- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。它们也仍然受勿扰约束：`respectDnd: true` 且系统处于勿扰时，投递门会压住它们，除非对应的例外开关打开。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`children-running`、`skip`、`announced` 都适用。
+- **勿扰例外跟着结果走**：步骤 6 和 10 传 `dndException = completed | blocked | error | undefined`（正常完成为 `completed`，阻塞回合为 `blocked`，出错为 `error`，截断/中断为 `undefined`）。`observeApproval` 与 `observeQuestion` 传 `blocked`，因为用户正是被这个请求阻塞。`delivery` 只有在对应的 `dndNotifyCompleted`/`dndNotifyBlocked`/`dndNotifyError` 开关打开时才真正放行。
+- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。它们也仍然受勿扰约束：系统处于勿扰时，投递门会压住它们，除非对应的例外开关打开。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`children-running`、`skip`、`announced` 都适用。
 - **`seq` 与 `announced` 的四个例子**：没有队列时被审批打标 `N`，回合末 `queued` 为 `undefined`、`announced = N` → 步骤 7 静默；队列 `seq = N` 被审批打标 `N` → 步骤 5 静默；审批后又写一条 `seq = N+1` → 步骤 5 不成立、步骤 6 发送；审批请求没有 `agent.session` 时不取队列也不打标，回合末照常。
 - **失败模式**：`sessionTitle` 抛错只损失标题；观察函数从不抛；没有 `agent/session` 的审批用 `FALLBACK_TITLE` 且不消费/不打标；`turns`、`pending`、`calls`、`announcedAt` 只在 `session/disposed` 或生命周期清理时释放，长 profile 里 Session 数量决定内存上限。
-- **被测在哪**：`test/plugin.test.js` 的绝大多数用例（86 项）走 `activate`/`apply` 间接覆盖：队列/槽位、重复调用回执、方案 A、presence、声音开关、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
+- **被测在哪**：`test/plugin.test.js` 的绝大多数用例（85 项）走 `activate`/`apply` 间接覆盖：队列/槽位、重复调用回执、方案 A、presence、声音开关、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
 
 ## `delivery.ts`
 
 - **职责**：插件唯一的投递入口。一次调用完成 presence 门禁、判断勿扰是否压住整条提醒（或例外放行）、组装平台请求、spawn 通知、播放 cue、按需把同一条文本交给连接器、写 debug 日志；上层模块只组合文本，不碰进程。
 - **对外接口**：
   - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`。
-  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean; dndException?: 'blocked' | 'error' }`。
+  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean; dndException?: 'completed' | 'blocked' | 'error' }`。
   - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`。
   - `Delivery { notify; dispose() }`、`createDelivery(deps)`、`createRecorder(file): Recorder`；`deps.connector?: Connector`。
 - **关键不变式**：
   - `notify` 在 `initial.enabled === false` 或 `notification === null` 时直接返回；`enabled` 是创建时快照。
   - presence 门禁只在“有 session 且 `ignorePresence !== true`”时执行；被拦下记 `presence-watching`。`ignorePresence` 只由 `turn.ts` 对 `autoOutcome` 传入。
-  - presence 之后，`notify` 调 `dndActive()` 并把真正发送推迟到探测返回。勿扰开启且没有匹配例外时记 `dnd-skipped`，整条提醒都不发——无弹窗、无 cue、无飞书副本；`dndException` 与 `dndNotifyBlocked`/`dndNotifyError` 匹配时记 `dnd-bypassed` 并照常投递。探测失败按未开启处理（失败开放），`respectDnd: false` 完全绕过探测。
+  - presence 之后，`notify` 总是调 `dndActive()` 并把真正发送推迟到探测返回。勿扰开启且没有匹配例外时记 `dnd-skipped`，整条提醒都不发——无弹窗、无 cue、无飞书副本；`dndException` 与 `dndNotifyCompleted`/`dndNotifyBlocked`/`dndNotifyError` 匹配时记 `dnd-bypassed` 并照常投递。探测失败按未开启处理（失败开放）。
   - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由 `notification.sound` 选；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
   - `sendViaConnector` 每投递现读 `feishuSend` 与 `feishuTarget`；`feishuSend` 为假直接返回，`connector` 缺失记 `connector-skipped / connector not wired`。文本由 `connectorText(title, body)` 生成；连接器 Promise 的 `ok/unsupported/失败/reject` 分别记 `connector-sent`/`connector-skipped`/`connector-failed`，从不让异常逃出。
   - `send` 内部 cue 与通知并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；这道门只现读 `soundEnabled`，关闭时记 `sound-skipped / muted`。勿扰已经在整条提醒层面判过，能走到 `send` 的通知就有资格播放 cue。`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
-  - `respectDnd` 每次现读；DND 探测 2 秒缓存、并发请求共享同一个 in-flight Promise；探测失败按“未开启”处理（失败开放），只有 `probe` 非空才记 `dnd-probe-failed`。
+  - DND 探测总是会问；2 秒缓存、并发请求共享同一个 in-flight Promise；探测失败按“未开启”处理（失败开放），只有 `probe` 非空才记 `dnd-probe-failed`。
   - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/dnd-skipped/dnd-bypassed/connector-sent/connector-skipped/connector-failed`。
   - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
 - **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
@@ -273,8 +273,8 @@
 | `sound-spawn-failed` | `file`, `error` | 播放器 spawn 同步抛错 |
 | `sound-skipped` | `reason`（`busy`/`muted`）, `cue` | 上一首还在放，或用户关闭了全部 cue |
 | `dnd-probe-failed` | `command`, 可选 `code` 或 `error` | 勿扰探测无法回答（失败开放） |
-| `dnd-skipped` | `outcome`（`blocked`/`error`/`null`） | 勿扰压住了整条提醒 |
-| `dnd-bypassed` | `outcome`（`blocked`/`error`） | 对应例外开关让提醒穿过了勿扰 |
+| `dnd-skipped` | `outcome`（`completed`/`blocked`/`error`/`null`） | 勿扰压住了整条提醒（截断/中断为 `null`） |
+| `dnd-bypassed` | `outcome`（`completed`/`blocked`/`error`） | 对应例外开关让提醒穿过了勿扰 |
 | `presence-watching` | `session` | 用户正在看，通知被 presence 拦下 |
 | `connector-probe` | `connector`, `ready`, 可选 `reason` | 飞书账号探测的一次真实结果 |
 | `connector-sent` | `connector`, `code`, `detail` | 飞书通道接受了一条消息 |

@@ -109,7 +109,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | 设置 | `activityHoldMs`、`presenceWindowMs` | 两个 range 滑块，显示单位都是秒 |
 | 设置 | `volume` | 百分比滑块；右侧的喇叭按钮开关 `soundEnabled`，静音时滑块禁用 |
 | 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
-| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun` | 八个开关，顺序即数组顺序 |
+| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`dndNotifyCompleted`、`dndNotifyBlocked`、`dndNotifyError`、`suppressWhileChildrenRun` | 八个开关，顺序即数组顺序 |
 | 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
 
 - 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。

@@ -13,7 +13,7 @@
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/`（Host + 单文件 client；构建拼接 `src/client/` 模块、注入通用取词器并清理中间产物） |
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
-| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **242 项全过** |
+| `pnpm test` | 先 `build`，再 `node --test test/`；当前 **241 项全过** |
 | `node --test test/` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
 | `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |

@@ -39,7 +39,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `soundEnabled` | `true` | Global cue switch; off silences every cue while the popup, the unread mark and the Feishu copy still go out | yes | yes |
 | `volume` | `0.85` | 0–1; mapped to the player on Linux/macOS, ignored on Windows; the detail page shows 0–100% | yes | yes |
 | `player` | `''` | Linux only: the player command; when empty, probes `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | no | no |
-| `respectDnd` | `true` | Under Do Not Disturb suppress the whole reminder: no popup, cue or Feishu copy; when false, Do Not Disturb is not probed at all | yes | yes |
+| `dndNotifyCompleted` | `false` | Under Do Not Disturb, still send normally completed turns | yes | yes |
 | `dndNotifyBlocked` | `false` | Under Do Not Disturb, still send blocked turns and blocking approval/question requests | yes | yes |
 | `dndNotifyError` | `false` | Under Do Not Disturb, still send failed turns | yes | yes |
 | `dndCommand` | `''` | Linux only: replaces the Do Not Disturb probe **executable**; empty uses the built-in quickshell probe | no | no |
@@ -59,7 +59,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 
 ## 3. volatile semantics
 
-The 16 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `respectDnd`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
+The 16 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `dndNotifyCompleted`, `dndNotifyBlocked`, `dndNotifyError`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
 
 - **Why only these 16 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
 - **Why a write takes effect immediately**: the settings service writes the new value into the profile's settings document and updates the plugin row's volatile reference; the Host re-resolves it through `options.current()` on every decision, and the client receives the pushed `SyncedConfigRef`. Neither a plugin reload nor a page refresh is needed.
@@ -124,7 +124,7 @@ Five minutes without touching the mouse still counts as watching. Conversely, `w
 soundEnabled: false
 ```
 
-`soundEnabled: false` silences every cue but leaves the popup, the unread mark and the Feishu copy in place; Do Not Disturb is still probed because it gates the whole reminder. `respectDnd: true` suppresses popup, cue and Feishu copy while the system reports DND, and `dndNotifyBlocked` / `dndNotifyError` opt blocked and failed turns (including blocking approval/question requests) back in. `volume: 0` still spawns the player, and only an empty path truly does not spawn one; when `soundError` is empty it falls back to `soundAttention`.
+`soundEnabled: false` silences every cue but leaves the popup, the unread mark and the Feishu copy in place; Do Not Disturb is always probed because it gates the whole reminder. While the system reports DND, popup, cue and Feishu copy are suppressed unless `dndNotifyCompleted` / `dndNotifyBlocked` / `dndNotifyError` opt that outcome back in (blocking approval/question requests count as blocked). `volume: 0` still spawns the player, and only an empty path truly does not spawn one; when `soundError` is empty it falls back to `soundAttention`.
 
 **Still receive them while away from the computer**: `feishuSend: true`, `feishuTarget: ''`; first confirm the Feishu connector is authorized, and an empty recipient sends to the signed-in account itself.
 

@@ -39,9 +39,9 @@ export interface NotifyFlags {
   ignorePresence?: boolean
   /**
    * Outcome that may break through do-not-disturb when its switch is on.
-   * Absent for outcomes with no exception (a normal completion, a truncation).
+   * Absent for outcomes with no exception (a truncation or an abort).
    */
-  dndException?: 'blocked' | 'error'
+  dndException?: 'completed' | 'blocked' | 'error'
 }
 
 /** How one notification reaches the user. */
@@ -55,7 +55,7 @@ export type Notify = (
 export interface DeliveryDeps {
   backend: DesktopBackend
   /**
-   * Live option source. `soundEnabled`, `volume`, `respectDnd`,
+   * Live option source. `soundEnabled`, `volume`, `dndNotifyCompleted`,
    * `dndNotifyBlocked` and `dndNotifyError` are read per delivery, so a
    * settings change applies to the next popup; the executable names and the
    * notification style were fixed when the plugin was activated.
@@ -162,7 +162,6 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    * @returns whether do-not-disturb is on.
    */
   const dndActive = (): Promise<boolean> => {
-    if (!options.current().respectDnd) return Promise.resolve(false)
     if (Date.now() - dndCache.at < 2000) return Promise.resolve(dndCache.on)
     if (dndInFlight !== null) return dndInFlight
     let probe: Promise<DndProbeResult>
@@ -213,6 +212,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    * @returns true only when the matching exception switch is on.
    */
   const dndBypass = (live: Options, exception: NotifyFlags['dndException']): boolean => {
+    if (exception === 'completed') return live.dndNotifyCompleted
     if (exception === 'blocked') return live.dndNotifyBlocked
     if (exception === 'error') return live.dndNotifyError
     return false
@@ -339,12 +339,11 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     // Do-not-disturb gates the whole reminder: popup, cue and connector copy.
     // The probe is cached for two seconds, so a burst still asks once.
     void dndActive().then((on) => {
-      const live = options.current()
-      // A live change to `respectDnd` wins over the probe's earlier answer.
-      if (!on || !live.respectDnd) {
+      if (!on) {
         send(notification, withSound)
         return
       }
+      const live = options.current()
       if (dndBypass(live, dndException)) {
         record('dnd-bypassed', { outcome: dndException })
         send(notification, withSound)

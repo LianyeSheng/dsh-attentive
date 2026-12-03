@@ -96,7 +96,7 @@ sequenceDiagram
 4. **算默认通知**：`plan = planNotification(...)`。结果开关（`notifyOnCompleted/Error/Attention/Aborted`）不满足时它是 `null`；`completed/error/blocked/max-tokens/aborted` 各自带标题、正文和 cue。
 5. **lead 明确要求静默**：`queued.skip && !autoOutcome` → 记 `fallback-skipped / queued-skip` 并返回。失败、阻塞、超长不受 `skip` 影响。
 6. **已被审批/提问说过**：`!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → 记 `fallback-skipped / announced` 并返回。比较的是写入序号：新写的决定比标记新才继续。
-7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 与 `dndException`（阻塞/出错这两种结果才有）后返回。lead 没写的槽由 `composeNotification` 用默认值补。
+7. **投递 lead 的消息**：`queued && !queued.skip` → 记 `queued-send`，cue 取 `autoOutcome ? plan?.sound ?? levelCue : levelCue`，`notify(...)` 带 `ignorePresence: autoOutcome` 与 `dndException`（完成/阻塞/出错这三种结果才有）后返回。lead 没写的槽由 `composeNotification` 用默认值补。
 8. **本回合已提醒过**：`announced && !autoOutcome` → 记 `announced` 并返回。这里覆盖“没有新队列”的情况。
 9. **结果本身静默**：`plan === null` → 返回。自动文案仍受结果开关控制。
 10. **lead 只是在等 worker**：`!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → 记 `children-running` 并返回。
@@ -130,7 +130,7 @@ sequenceDiagram
 - **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、`dndCommand`、图标/音效/标题/长度/日志等都在 activation 时定型。
 - **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
 - **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`respectDnd`、`dndNotifyBlocked`、`dndNotifyError`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
+- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`dndNotifyCompleted`、`dndNotifyBlocked`、`dndNotifyError`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
 
 ## 7. presence 链路与 `activityHoldMs` 的分工
 
