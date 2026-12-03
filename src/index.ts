@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url'
 import { createOptionSource, resolveOptions } from './config.ts'
 import { createFeishuChannel } from './connectors/feishu.ts'
 import { createDelivery, createRecorder } from './delivery.ts'
-import { resolveCueFiles } from './cues.ts'
+import { installNotificationSounds, resolveCueFiles, type CueSoundNames } from './cues.ts'
 import { resolveIcons } from './icons.ts'
 import { resolveLanguage } from './language.ts'
 import { createBackend } from './platform/index.ts'
@@ -68,7 +68,7 @@ export type { FeishuChannel, FeishuChannelDeps, FeishuProbe, RunHelper } from '.
 // The Linux reference implementation owns the argv/probe helpers every platform
 // shares; they stay exported from here because the README documents them.
 export {
-  DEFAULT_DND_COMMAND, PLAYERS, notificationArgs, parseDndOutput, pickPlayer, playerArgs,
+  PLAYERS, notificationArgs, pickPlayer, playerArgs,
 } from './platform/linux.ts'
 
 /** Plugin name shown in Cordis diagnostics. */
@@ -112,6 +112,12 @@ export interface ActivationDeps {
   backend?: DesktopBackend
 
   /**
+   * Pre-installed notification-sound names, used by tests instead of writing to
+   * the real `~/Library/Sounds`; the Host passes none.
+   */
+  cueSounds?: CueSoundNames
+
+  /**
    * Connector channel every delivered notification is also sent through.
    *
    * Omitted by the Host, so activation builds the Feishu channel; the test
@@ -148,11 +154,19 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
   // Volatile fields arrive as stable references and are updated in place; the
   // source re-reads them for every decision instead of capturing apply-time values.
   const source = createOptionSource(config)
-  const backend = deps.backend ?? createBackend()
   const packageDir = packageDirectory()
+  const backend = deps.backend ?? createBackend(process.platform, { packageDir })
   // Icon and sound resolution are filesystem probes; do them once per activation.
   const icons = resolveIcons(options, packageDir)
   const cues = resolveCueFiles(options, packageDir, backend.cueFormat)
+  // The macOS helper plays a named sound from ~/Library/Sounds, so the shipped
+  // cues are installed once per activation; a backend without that capability
+  // keeps the separate player path and must not touch the sound library.
+  const cueSounds = deps.cueSounds ?? (
+    backend.id === 'darwin' && backend.soundInNotification === true
+      ? installNotificationSounds(cues)
+      : undefined
+  )
   const record = createRecorder(options.debugLog)
   // Trusted diagnostic: the language this activation speaks and the probe that
   // decided it, so a real machine can be checked without a build change. A
@@ -162,7 +176,7 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
   record('locale', { locale: reading.locale, source: reading.source })
   const presence = createPresence(ctx, source, record)
   const connector = deps.connector ?? createFeishuChannel({ record })
-  const delivery = createDelivery({ backend, options: source, icons, cues, record, presence, connector })
+  const delivery = createDelivery({ backend, options: source, icons, cues, cueSounds, record, presence, connector })
   const turns = createTurnTracker({ ctx, options: source, record, notify: delivery.notify })
 
   registerNotifyTool(ctx, options, turns)

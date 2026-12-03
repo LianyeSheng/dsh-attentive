@@ -1,10 +1,9 @@
 /**
- * Linux backend: `notify-send`, a libnotify-compatible player probe, and the
- * quickshell (caelestia) do-not-disturb IPC.
+ * Linux backend: `notify-send` and a libnotify-compatible player probe.
  *
  * This is the reference implementation; macOS and Windows keep the same shape.
- * Everything Linux-specific lives here — the executable names, the player
- * table, and the `qs ipc` probe — so nothing above this file knows about them.
+ * Everything Linux-specific lives here — the executable names and the player
+ * table — so nothing above this file knows about them.
  */
 
 import { existsSync } from 'node:fs'
@@ -13,7 +12,7 @@ import type { ChildProcess } from 'node:child_process'
 
 import { killAll, run } from './run.ts'
 import type {
-  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, DndProbeResult, NotificationRequest,
+  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, NotificationRequest,
 } from './types.ts'
 
 /** Known players, each with the flags that make it play one file at `volume` and exit quietly. */
@@ -90,28 +89,6 @@ export function notificationArgs(
   return args
 }
 
-/**
- * Read a do-not-disturb probe's stdout.
- *
- * @param text - the probe's standard output.
- * @returns true for a positive answer; false for an explicit negative or an
- *   unreadable one.
- */
-export function parseDndOutput(text: unknown): boolean {
-  if (typeof text !== 'string') return false
-  const value = text.trim().toLowerCase()
-  return value === 'true' || value === '1' || value === 'yes' || value === 'on' || value === 'enabled'
-}
-
-/**
- * The built-in DND probe: caelestia's quickshell exposes `notifs isDndEnabled`.
- * `--any-display` is required because the Host process is not a Wayland client.
- */
-export const DEFAULT_DND_COMMAND = 'qs ipc -c caelestia --any-display call notifs isDndEnabled'
-
-/** Arguments of the built-in probe, without the executable. */
-const DEFAULT_DND_ARGS = DEFAULT_DND_COMMAND.split(' ').slice(1)
-
 /** Turn one `run` result into a delivery result. */
 const delivered = (result: Awaited<ReturnType<typeof run>>): DeliveryResult => {
   if (result.error !== undefined) return { ok: false, detail: result.error }
@@ -145,16 +122,6 @@ export function createLinuxBackend(
     async notify(request: NotificationRequest, options: BackendOptions): Promise<DeliveryResult> {
       const command = (options.command ?? '').trim() === '' ? 'notify-send' : (options.command ?? '').trim()
       return delivered(await run(command, notificationArgs(request, request, request.icon), { stderr: 2000 }, children))
-    },
-
-    async dndEnabled(options: BackendOptions): Promise<DndProbeResult> {
-      const override = (options.dndCommand ?? '').trim()
-      const probe = override === '' ? 'qs' : override
-      const args = override === '' ? DEFAULT_DND_ARGS : []
-      const result = await run(probe, args, { stdout: 200 }, children)
-      if (result.error !== undefined) return { on: false, probe, failure: { error: result.error } }
-      if (result.code !== 0) return { on: false, probe, failure: { code: result.code } }
-      return { on: parseDndOutput(result.stdout), probe }
     },
 
     async playCue(file: string, volume: number, options: BackendOptions): Promise<DeliveryResult> {

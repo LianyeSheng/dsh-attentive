@@ -16,7 +16,6 @@ export interface UiCopy {
   /** Also the slot entry's label and the reuse of it as the first section title. */
   readonly settingsTitle: string
   readonly notificationsTitle: string
-  readonly dndTitle: string
   readonly developerTitle: string
   readonly languageLabel: string
   readonly languageDescription: string
@@ -46,9 +45,6 @@ export interface UiCopy {
   readonly notifyOnError: string
   readonly notifyOnAttention: string
   readonly notifyOnAborted: string
-  readonly dndNotifyCompleted: string
-  readonly dndNotifyBlocked: string
-  readonly dndNotifyError: string
   readonly suppressWhileChildrenRun: string
   readonly debugPresence: string
   readonly debugPresenceDescription: string
@@ -76,7 +72,6 @@ export interface UiCopy {
 export const UI_TEXT: LocalizedText<UiCopy> = {
   settingsTitle: { zh: "设置", en: "Settings" },
   notificationsTitle: { zh: "通知", en: "Notifications" },
-  dndTitle: { zh: "勿扰时通知", en: "During Do Not Disturb" },
   developerTitle: { zh: "开发者", en: "Developer" },
   languageLabel: { zh: "语言", en: "Language" },
   languageDescription: { zh: "插件自己写的文字语言；自动跟随 DSH 界面", en: "Language of the text this plugin writes; Auto follows the DSH interface" },
@@ -105,9 +100,6 @@ export const UI_TEXT: LocalizedText<UiCopy> = {
   notifyOnError: { zh: "出错时提醒", en: "Notify when a turn fails" },
   notifyOnAttention: { zh: "需要你时提醒", en: "Notify when a turn needs you" },
   notifyOnAborted: { zh: "中断时提醒", en: "Notify when a turn is interrupted" },
-  dndNotifyCompleted: { zh: "勿扰时仍提醒任务完成", en: "Still notify completed turns during Do Not Disturb" },
-  dndNotifyBlocked: { zh: "勿扰时仍提醒阻塞", en: "Still notify blocked turns during Do Not Disturb" },
-  dndNotifyError: { zh: "勿扰时仍提醒出错", en: "Still notify errors during Do Not Disturb" },
   suppressWhileChildrenRun: { zh: "等子代理时静音", en: "Stay silent while child agents run" },
   debugPresence: { zh: "调试模式", en: "Debug mode" },
   debugPresenceDescription: { zh: "在这个页面显示实时的心跳判定", en: "Show the live heartbeat decision on this page" },

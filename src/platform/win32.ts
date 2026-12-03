@@ -1,6 +1,6 @@
 /**
- * Windows backend: one PowerShell script per action, `reg query` for
- * do-not-disturb, and `System.Media.SoundPlayer` for the cue.
+ * Windows backend: one PowerShell script per action and
+ * `System.Media.SoundPlayer` for the cue.
  *
  * Windows has no `notify-send` equivalent, so a notification is one PowerShell
  * process that first tries the WinRT toast API (notification centre, Focus
@@ -14,15 +14,13 @@ import type { ChildProcess } from 'node:child_process'
 
 import { killAll, run, type RunResult } from './run.ts'
 import type {
-  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, DndProbeResult, NotificationRequest,
+  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, NotificationRequest,
 } from './types.ts'
 
 /** Executable names this backend runs; tests point them at fakes. */
 export interface WindowsCommands {
   /** Runs every toast, balloon and sound command. */
   powershell: string
-  /** Reads the notification settings registry value. */
-  reg: string
 }
 
 /** Everything `createWindowsBackend` accepts. */
@@ -39,12 +37,6 @@ const POWERSHELL_FLAGS = ['-NoProfile', '-NonInteractive']
  */
 export const POWERSHELL_APP_ID =
   '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
-
-/** Registry key holding the per-user notification switches. */
-const TOASTS_KEY = 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings'
-
-/** Registry value that turns toast notifications off globally. */
-const TOASTS_VALUE = 'NOC_GLOBAL_SETTING_TOASTS_ENABLED'
 
 /** Played instead of a file when the cue is not a WAV `SoundPlayer` can read. */
 const SYSTEM_SOUND_COMMAND = '[System.Media.SystemSounds]::Asterisk.Play()'
@@ -168,29 +160,6 @@ export function soundPlayerCommand(file: string): string {
 }
 
 /**
- * Read what `reg query … /v NOC_GLOBAL_SETTING_TOASTS_ENABLED` printed.
- *
- * The value is a `REG_DWORD`; the function is named after the registry value,
- * but its boolean keeps the polarity that matters to the Host: `true` means
- * toasts are globally disabled, i.e. Focus Assist (do not disturb) is on.
- *
- * @param text - the query's standard output.
- * @returns true for `0x0`, false for `0x1`, undefined for anything unreadable.
- */
-export function parseToastsEnabled(text: string): boolean | undefined {
-  if (typeof text !== 'string') return undefined
-  const named = /NOC_GLOBAL_SETTING_TOASTS_ENABLED\s+REG_DWORD\s+(0x[0-9a-f]+|\d+)/i.exec(text)
-  if (named === null) return undefined
-  const token = (named[1] ?? '').toLowerCase()
-  const value = token.startsWith('0x') ? Number.parseInt(token.slice(2), 16) : Number.parseInt(token, 10)
-  // `reg query` writes 0 or 1; anything else is a value this backend has no
-  // policy for, and guessing would risk silencing a real notification.
-  if (value === 0) return true
-  if (value === 1) return false
-  return undefined
-}
-
-/**
  * Turn one `run` result into a delivery result.
  *
  * @param result - how the child ended.
@@ -235,7 +204,7 @@ async function guarded<T>(action: () => Promise<T>, fallback: T): Promise<T> {
  * @returns one backend; it spawns nothing until it is asked to do something.
  */
 export function createWindowsBackend(overrides: WindowsOverrides = {}): DesktopBackend {
-  const { powershell = 'powershell', reg = 'reg' } = overrides
+  const { powershell = 'powershell' } = overrides
 
   /** Children this backend still owns, killed on dispose. */
   const children = new Set<ChildProcess>()
@@ -256,19 +225,6 @@ export function createWindowsBackend(overrides: WindowsOverrides = {}): DesktopB
         )
         return delivered(result)
       }, { ok: false, detail: 'powershell did not run' })
-    },
-
-    async dndEnabled(_options: BackendOptions): Promise<DndProbeResult> {
-      return guarded(async () => {
-        const result = await run(reg, ['query', TOASTS_KEY, '/v', TOASTS_VALUE], { stdout: 2000 }, children)
-        if (result.error !== undefined) return { on: false, probe: 'reg', failure: { error: result.error } }
-        if (result.code !== 0) return { on: false, probe: 'reg', failure: { code: result.code } }
-        const suppressed = parseToastsEnabled(result.stdout)
-        if (suppressed === undefined) {
-          return { on: false, probe: 'reg', failure: { error: `${TOASTS_VALUE} is not in the query output` } }
-        }
-        return { on: suppressed, probe: 'reg' }
-      }, { on: false, probe: 'reg', failure: { error: 'reg did not run' } })
     },
 
     async playCue(file: string, _volume: number, _options: BackendOptions): Promise<DeliveryResult> {

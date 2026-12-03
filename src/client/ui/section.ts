@@ -14,7 +14,6 @@ import { createControls, createSlider, type SectionContext } from './controls.js
 import { uiText } from './copy.js'
 import { renderConnectorsSection } from './sections/connectors.js'
 import { renderDeveloperSection } from './sections/developer.js'
-import { renderDndSection } from './sections/dnd.js'
 import { renderNotificationsSection } from './sections/notifications.js'
 import { renderSettingsSection } from './sections/settings.js'
 import { STYLES } from './styles.js'
@@ -54,7 +53,6 @@ export function createSection(
     const settingsSection = renderSettingsSection(ctx)
     const connectorsSection = renderConnectorsSection(ctx)
     const notificationsSection = renderNotificationsSection(ctx)
-    const dndSection = renderDndSection(ctx)
     const developerSection = renderDeveloperSection(ctx)
 
     // No hint while the first read is in flight: a flash of "cannot change"
@@ -65,8 +63,8 @@ export function createSection(
       : null
 
     return notice === null
-      ? [settingsSection, connectorsSection, notificationsSection, dndSection, developerSection]
-      : [notice, settingsSection, connectorsSection, notificationsSection, dndSection, developerSection]
+      ? [settingsSection, connectorsSection, notificationsSection, developerSection]
+      : [notice, settingsSection, connectorsSection, notificationsSection, developerSection]
   }
 
   return Section

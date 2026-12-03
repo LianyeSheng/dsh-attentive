@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -7,10 +7,11 @@ import test from 'node:test'
 import { activate } from '../dist/index.js'
 
 /**
- * Run `apply` against a stub context that records listeners, then let the
- * plugin spawn real child processes — a harmless `true` stands in for
- * notify-send and the audio player, so the test proves the wiring and the
- * argument handling without popping a popup or making noise.
+ * Run `apply` against a stub context that records listeners, then drive the
+ * real Host wiring with a fake desktop backend: the popup and the cue are
+ * recorded in memory and never spawned, so this file is a dry run on every
+ * platform — no popup, no sound, and no platform-dependent cue path (macOS
+ * swaps `.ogg` for `.wav`).
  *
  * The fixture pins `language: 'zh'` so the plugin's own sentences do not depend
  * on the machine's `LANG`; a test that is about the language passes its own
@@ -25,9 +26,12 @@ import { activate } from '../dist/index.js'
  */
 function harness(
   config,
-  { agents = [], sessionStatus, sessionTitle, settings, clientModules, connector, backend, claiming } = {},
+  { agents = [], sessionStatus, sessionTitle, settings, clientModules, connector, backend, cueSounds, claiming } = {},
 ) {
   const log = join(mkdtempSync(join(tmpdir(), 'dsh-attentive-apply-')), 'debug.log')
+  // How the popup is delivered is decided per test: the default is the
+  // in-memory fake, so no activation ever builds this machine's real backend.
+  const desktop = backend ?? fakeBackend()
   const listeners = new Map()
   const disposers = []
   const tools = new Map()
@@ -116,9 +120,9 @@ function harness(
   for (const [event, outcome] of Object.entries(claiming ?? {})) {
     ctx.on(event, () => Promise.resolve(outcome))
   }
-  const deps = {}
+  const deps = { backend: desktop }
   if (connector !== undefined) deps.connector = connector
-  if (backend !== undefined) deps.backend = backend
+  if (cueSounds !== undefined) deps.cueSounds = cueSounds
   activate(
     ctx,
     { command: 'true', player: 'true', enabled: true, debugLog: log, language: 'zh', ...config },
@@ -126,6 +130,7 @@ function harness(
   )
   return {
     log,
+    backend: desktop,
     tools,
     guards,
     live,
@@ -182,12 +187,12 @@ function notificationRecords(app) {
  * Wait until every listed event has at least one record, then assert they all
  * arrived.
  *
- * The plugin spawns `notify-send`, the do-not-disturb probe and the player
- * concurrently, and their debug lines land in whatever order those children
- * exit. Waiting for a fixed record count can therefore stop while only a
- * subset is on disk, and a later `records.find(...).file` throws. Wait for the
- * events the test is about, not for a number; a missing event then fails with
- * its name instead of a TypeError in the assertion below.
+ * The popup and the cue are reported through separate asynchronous promises,
+ * so their debug lines land in whatever order those settle. Waiting for a
+ * fixed record count can therefore stop while only a subset is on disk, and a
+ * later `records.find(...).file` throws. Wait for the events the test is
+ * about, not for a number; a missing event then fails with its name instead
+ * of a TypeError in the assertion below.
  */
 async function waitForEvents(log, events, budgetMs = 3000) {
   const deadline = Date.now() + budgetMs
@@ -273,14 +278,6 @@ function liveRef(initial) {
   return ref
 }
 
-/** A stub do-not-disturb probe: exits 0 and prints `answer`. */
-function dndProbe(answer) {
-  const path = join(mkdtempSync(join(tmpdir(), 'dsh-attentive-dnd-')), 'probe.sh')
-  writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${answer}'\n`)
-  chmodSync(path, 0o755)
-  return path
-}
-
 /**
  * A pushable stand-in for `ctx.sessionStatus`.
  *
@@ -348,16 +345,93 @@ test('a completed turn sends a popup and plays the completion cue', async () => 
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.ok(sent, 'notify-send was spawned')
+  assert.ok(sent, 'the fake backend received the popup')
   assert.equal(sent.title, 'Tidy up the docs', 'the Session title is the headline')
   assert.equal(sent.body, 'Done, 3 files changed.')
   assert.match(sent.icon, /icons\/ok\.png$/)
   assert.equal(sent.code, 0)
 
   const played = records.find((record) => record.event === 'sound-played')
-  assert.ok(played, 'the player was spawned')
+  assert.ok(played, 'the fake backend received the cue')
   assert.match(played.file, /sounds\/bounce\.ogg$/)
   assert.equal(played.code, 0)
+})
+
+test('the default harness is a dry run: deliveries are recorded, not spawned', async () => {
+  const app = harness({})
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  const records = await waitForEvents(app.log, ['sent', 'sound-played'])
+  app.dispose()
+
+  assert.ok(records.some((record) => record.event === 'sent'))
+  assert.equal(app.backend.calls.notifications.length, 1, 'the fake backend received the popup')
+  assert.equal(app.backend.calls.cues.length, 1, 'the fake backend received the cue')
+  assert.equal(app.backend.calls.disposed, true, 'the activation teardown disposes it')
+})
+
+test('a wav-only backend receives the .wav sibling of the shipped cue', async () => {
+  const backend = fakeBackend({ cueFormat: 'wav' })
+  const app = harness({}, { backend })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  await waitForEvents(app.log, ['sent', 'sound-played'])
+  app.dispose()
+
+  assert.match(backend.calls.cues[0].file, /sounds\/bounce\.wav$/)
+})
+
+test('an empty-body turn still reaches a sound-carrying backend', async () => {
+  const backend = fakeBackend({ soundInNotification: true })
+  const app = harness({ notifyOnAborted: true }, {
+    backend,
+    cueSounds: { completed: 'c', attention: 'a', error: 'e' },
+  })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 97, reason: { kind: 'aborted' } } })
+  await waitForEvent(app.log, 'sent')
+  app.dispose()
+
+  const request = backend.calls.notifications[0]
+  assert.equal(request.body, '', 'an empty body must not be dropped on the helper path')
+  assert.equal(request.cue, 'attention')
+  assert.equal(request.soundName, 'a')
+})
+
+test('a queued silent message sends no sound name to a sound-carrying backend', async () => {
+  const backend = fakeBackend({ soundInNotification: true })
+  const app = harness({}, {
+    backend,
+    cueSounds: { completed: 'c', attention: 'a', error: 'e' },
+  })
+  app.emit('session/event', session, { type: 'turn/start', data: { turn: 98 } })
+  await app.tools.get('notify').execute({ title: 'Quiet', body: 'no sound', sound: false }, { agent: { id: 's1' } })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 98, reason: { kind: 'completed' } } })
+  await waitForEvent(app.log, 'sent')
+  app.dispose()
+
+  const request = backend.calls.notifications[0]
+  assert.equal(request.withSound, false)
+  assert.equal(request.soundName, '')
+})
+
+test('a sound-carrying backend gets the cue in the notification and no player', async () => {
+  const backend = fakeBackend({ soundInNotification: true })
+  const app = harness({}, {
+    backend,
+    cueSounds: {
+      completed: 'dsh-attentive-completed',
+      attention: 'dsh-attentive-attention',
+      error: 'dsh-attentive-error',
+    },
+  })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 95, reason: { kind: 'completed' } } })
+  const records = await waitForEvents(app.log, ['sent'])
+  app.dispose()
+
+  assert.ok(records.some((record) => record.event === 'sent'))
+  assert.equal(backend.calls.cues.length, 0, 'the cue rides inside the notification')
+  const request = backend.calls.notifications[0]
+  assert.equal(request.cue, 'completed')
+  assert.equal(request.withSound, true)
+  assert.equal(request.soundName, 'dsh-attentive-completed')
 })
 
 test('an approval request uses the attention cue', async () => {
@@ -444,185 +518,6 @@ test('disabling the plugin silences popups and cues', async () => {
   app.dispose()
 })
 
-test('do-not-disturb suppresses the whole reminder', async () => {
-  const app = harness({ dndCommand: dndProbe('true') })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, 'completed')
-  assert.equal(records.some((record) => record.event === 'sent'), false, 'no popup')
-  assert.equal(records.some((record) => record.event === 'sound-played'), false, 'no cue')
-})
-
-test('the completed exception lets a normal finish through do-not-disturb', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyCompleted: true })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'sound-played'])
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-bypassed').outcome, 'completed')
-  assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/bounce\.ogg$/)
-})
-
-test('do-not-disturb off delivers the reminder as usual', async () => {
-  const app = harness({ dndCommand: dndProbe('false') })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } })
-  const records = await waitForEvents(app.log, ['sent', 'sound-played'])
-  app.dispose()
-
-  assert.ok(records.some((record) => record.event === 'sent'))
-  assert.ok(records.some((record) => record.event === 'sound-played'))
-})
-
-test('a missing do-not-disturb probe fails open and still plays', async () => {
-  const app = harness({ dndCommand: '/nonexistent/dnd-probe' })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } })
-  const records = await waitForEvents(app.log, ['dnd-probe-failed', 'sound-played'])
-  app.dispose()
-
-  assert.ok(records.some((record) => record.event === 'dnd-probe-failed'))
-  assert.ok(records.some((record) => record.event === 'sent'))
-  assert.ok(records.some((record) => record.event === 'sound-played'))
-})
-
-test('a blocked turn stays silent under do-not-disturb by default', async () => {
-  const app = harness({ dndCommand: dndProbe('true') })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 7, reason: { kind: 'blocked' } } })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, 'blocked')
-  assert.equal(records.some((record) => record.event === 'sent'), false)
-})
-
-test('the blocked exception lets a blocked turn through do-not-disturb', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyBlocked: true })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 8, reason: { kind: 'blocked' } } })
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'sound-played'])
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-bypassed').outcome, 'blocked')
-  assert.equal(records.find((record) => record.event === 'sent').body, '需要你的输入才能继续')
-  assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/spring\.ogg$/)
-})
-
-test('the blocked exception leaves a failed turn suppressed', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyBlocked: true })
-  app.emit('session/event', session, {
-    type: 'turn/end',
-    data: { turn: 9, reason: { kind: 'error', error: { message: 'tool crashed' } } },
-  })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, 'error')
-  assert.equal(records.some((record) => record.event === 'sent'), false)
-})
-
-test('the error exception lets a failed turn through do-not-disturb', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyError: true })
-  app.emit('session/event', session, {
-    type: 'turn/end',
-    data: { turn: 10, reason: { kind: 'error', error: { message: 'tool crashed' } } },
-  })
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'sound-played'])
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-bypassed').outcome, 'error')
-  assert.equal(records.find((record) => record.event === 'sent').body, 'tool crashed')
-  assert.match(records.find((record) => record.event === 'sound-played').file, /sounds\/fail\.ogg$/)
-})
-
-test('a truncated turn is not covered by the blocked exception', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyBlocked: true })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 11, reason: { kind: 'max-tokens' } } })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, null)
-  assert.equal(records.some((record) => record.event === 'sent'), false)
-})
-
-test('the do-not-disturb exceptions are read live', async () => {
-  const dndNotifyError = liveRef(false)
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyError })
-  app.emit('session/event', session, {
-    type: 'turn/end',
-    data: { turn: 12, reason: { kind: 'error', error: { message: 'first failure' } } },
-  })
-  const suppressed = await waitForEvent(app.log, 'dnd-skipped')
-  assert.equal(suppressed.some((record) => record.event === 'sent'), false)
-
-  dndNotifyError.set(true)
-  app.emit('session/event', session, {
-    type: 'turn/end',
-    data: { turn: 13, reason: { kind: 'error', error: { message: 'second failure' } } },
-  })
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent'])
-  app.dispose()
-
-  assert.equal(records.filter((record) => record.event === 'sent').length, 1, 'only the second error came through')
-})
-
-test('approval requests follow the blocked exception', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyBlocked: true })
-  app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
-  const agent = { id: 's1', session }
-  app.emit('approval/request', { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }, () => Promise.resolve('allowed-once'))
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'sound-played'])
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-bypassed').outcome, 'blocked')
-  assert.equal(records.find((record) => record.event === 'sent').body, '工具：bash；要执行删除')
-})
-
-test('approval requests stay silent under do-not-disturb by default', async () => {
-  const app = harness({ dndCommand: dndProbe('true') })
-  const agent = { id: 's1', session }
-  app.emit('approval/request', { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }, () => Promise.resolve('allowed-once'))
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'dnd-skipped').outcome, 'blocked')
-  assert.equal(records.some((record) => record.event === 'sent'), false)
-})
-
-test('a queued message on a blocked turn keeps the blocked exception', async () => {
-  const app = harness({ dndCommand: dndProbe('true'), dndNotifyBlocked: true })
-  const tool = app.tools.get('notify')
-  await tool.execute({ title: 'Approve the deploy' }, { agent: { id: 's1' } })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 12, reason: { kind: 'blocked' } } })
-  const records = await waitForEvents(app.log, ['dnd-bypassed', 'sent'])
-  app.dispose()
-
-  assert.equal(records.find((record) => record.event === 'sent').title, 'Approve the deploy')
-})
-
-test('do-not-disturb withholds the Feishu copy too', async () => {
-  const connector = fakeConnector()
-  const app = harness({ dndCommand: dndProbe('true'), feishuSend: true }, { connector })
-  app.emit('session/event', session, { type: 'turn/end', data: { turn: 13, reason: { kind: 'completed' } } })
-  const records = await waitForEvent(app.log, 'dnd-skipped')
-  app.dispose()
-
-  assert.equal(connector.calls.length, 0, 'the connector is not called')
-  assert.equal(records.some((record) => String(record.event).startsWith('connector-')), false)
-})
-
-test('a bypassed error also reaches the Feishu copy', async () => {
-  const connector = fakeConnector()
-  const app = harness({ dndCommand: dndProbe('true'), feishuSend: true, dndNotifyError: true }, { connector })
-  app.emit('session/event', session, {
-    type: 'turn/end',
-    data: { turn: 14, reason: { kind: 'error', error: { message: 'tool crashed' } } },
-  })
-  await waitForEvents(app.log, ['dnd-bypassed', 'sent', 'connector-sent'])
-  app.dispose()
-
-  assert.equal(connector.calls.length, 1)
-  assert.match(connector.calls[0].text, /tool crashed/)
-})
 
 test('the notify tool queues its text and sends it at turn end', async () => {
   const app = harness({})
@@ -948,13 +843,45 @@ test('leadOnly false restores the old behaviour for delegated sessions', async (
   assert.ok(records.some((record) => record.event === 'sent'))
 })
 
+/**
+ * An in-memory desktop backend, used by every test that does not pass its own.
+ *
+ * The suite is a dry run because of it: no real notification or sound is ever
+ * spawned, and every platform runs the same assertions.
+ * `cueFormat` defaults to `'any'`, which keeps the shipped `.ogg` cues in
+ * play — that is the Linux reference most delivery assertions are written
+ * against; pass `'wav'` to exercise the macOS/Windows sibling swap.
+ *
+ * @param options - `{ cueFormat, soundInNotification }`.
+ * @returns a backend whose calls are recorded under `calls`.
+ */
+function fakeBackend(options = {}) {
+  const calls = { notifications: [], cues: [], disposed: false }
+  return {
+    id: 'linux',
+    cueFormat: options.cueFormat ?? 'any',
+    soundInNotification: options.soundInNotification === true,
+    calls,
+    async notify(request) {
+      calls.notifications.push(request)
+      return { ok: true, code: 0 }
+    },
+    async playCue(file, volume) {
+      calls.cues.push({ file, volume })
+      return { ok: true, code: 0 }
+    },
+    dispose() {
+      calls.disposed = true
+    },
+  }
+}
+
 /** A backend whose popup never produced an exit code, as macOS and Windows report a spawn failure. */
 function failingBackend() {
   return {
     id: 'linux',
     cueFormat: 'any',
     notify: async () => ({ ok: false, code: null, detail: 'spawn lark-cli ENOENT' }),
-    dndEnabled: async () => ({ on: false, probe: 'fake' }),
     playCue: async () => ({ ok: true, code: 0 }),
     dispose() {},
   }
@@ -1540,38 +1467,25 @@ test('a language change applies to the next blocked turn', async () => {
 })
 
 test('a volume change reaches the player on the next delivery', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-player-'))
-  const argvFile = join(dir, 'argv.txt')
-  // A fake `paplay` on PATH: the known player name is what makes the backend
-  // build a volume flag, and the script records the argv it received.
-  const player = join(dir, 'paplay')
-  writeFileSync(player, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${argvFile}'\n`)
-  chmodSync(player, 0o755)
-  const previousPath = process.env.PATH
-  process.env.PATH = `${dir}:${previousPath ?? ''}`
-  let app
-  try {
-    const volume = liveRef(0.85)
-    app = harness({ player: 'paplay', volume })
-    app.emit('session/event', session, { type: 'turn/end', data: { turn: 66, reason: { kind: 'completed' } } })
-    await waitForEvents(app.log, ['sent', 'sound-played'])
+  const backend = fakeBackend()
+  const volume = liveRef(0.85)
+  const app = harness({ volume }, { backend })
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 66, reason: { kind: 'completed' } } })
+  await waitForEvents(app.log, ['sent', 'sound-played'])
 
-    volume.set(0.5)
-    app.emit('session/event', session, { type: 'turn/end', data: { turn: 67, reason: { kind: 'completed' } } })
-    await waitForSends(app.log, 2)
-    const deadline = Date.now() + 3000
-    while (Date.now() < deadline) {
-      if (app.read().filter((record) => record.event === 'sound-played').length >= 2) break
-      await settle(25)
-    }
-    const argv = readFileSync(argvFile, 'utf8').trim().split('\n')
-    assert.ok(argv.includes('--volume=55706'), 'the first cue used the default 85%')
-    assert.ok(argv.includes('--volume=32768'), 'the second cue used the new 50%')
-  } finally {
-    if (previousPath === undefined) delete process.env.PATH
-    else process.env.PATH = previousPath
-    app?.dispose()
-  }
+  volume.set(0.5)
+  app.emit('session/event', session, { type: 'turn/end', data: { turn: 67, reason: { kind: 'completed' } } })
+  await waitForSends(app.log, 2)
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline && backend.calls.cues.length < 2) await settle(25)
+  app.dispose()
+
+  assert.deepEqual(
+    backend.calls.cues.map((cue) => cue.volume),
+    [0.85, 0.5],
+    'the cue volume is read live, not captured at activation',
+  )
+  assert.match(backend.calls.cues[0].file, /sounds\/bounce\.ogg$/)
 })
 
 test('the global sound switch silences cues live but keeps the popup', async () => {
@@ -1585,8 +1499,8 @@ test('the global sound switch silences cues live but keeps the popup', async () 
   soundEnabled.set(false)
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 69 } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 69, reason: { kind: 'completed' } } })
-  // The muted branch records `sound-skipped` after the DND probe, and the log
-  // append is asynchronous, so wait for the second `sent` rather than racing it.
+  // The muted branch records `sound-skipped` asynchronously, so wait for the
+  // second `sent` rather than racing the log append.
   const records = await waitForSends(app.log, 2)
   app.dispose()
 

@@ -17,9 +17,9 @@
 
 ## `config.ts`
 
-- **职责**：定义 39 项选项与默认值；把 loader row 的手写 `config` 容错解析成完整的 `Options`；解引用 volatile 字段；为每次决策提供最新快照；声明设置表单的 schema。
+- **职责**：定义 35 项选项与默认值；把 loader row 的手写 `config` 容错解析成完整的 `Options`；解引用 volatile 字段；为每次决策提供最新快照；声明设置表单的 schema。
 - **对外接口**：
-  - `interface Options`（39 个字段）、`const DEFAULTS: Options`。
+  - `interface Options`（35 个字段）、`const DEFAULTS: Options`。
   - `resolveOptions(config: unknown): Options`。
   - `interface OptionSource { current(): Options }`、`createOptionSource(config: unknown): OptionSource`。
   - `Config: unknown`（schemastery 对象；没有 DSH 安装时为 `undefined`）。
@@ -28,7 +28,7 @@
   - 类型规则只有三条：布尔必须严格布尔；数字必须 `Number.isFinite(value) && value >= 0`；字符串必须严格字符串。其它一律回退默认值。`null`、数组、非对象 config 等价于“全默认”。
   - `dereference(raw)`：值是对象且 `get` 是函数时，以该对象为 `this` 调用 `get()`；抛错当作 `undefined`（随后回退默认值）；没有 `get` 的对象原样返回，随后通常因类型不符回退。
   - 不做 schema 级校验：`presenceWindowMs: 20`、`language: 'fr'` 这类手写值能通过解析（前者在 presence 里是 20 ms，后者在 `resolveLocale` 里等价于 auto）。schema 的 `min/max/union` 只约束设置页写入。
-  - `Config` 只声明 16 个 volatile 字段（包含 `feishuSend`、`feishuTarget`），全部带 `.default(...)` 和 `.volatile()`；没有 schemastery 时 `Config` 保持 `undefined`，激活照常。
+  - `Config` 只声明 13 个 volatile 字段（包含 `feishuSend`、`feishuTarget`），全部带 `.default(...)` 和 `.volatile()`；没有 schemastery 时 `Config` 保持 `undefined`，激活照常。
   - `createOptionSource` 不缓存：`current()` 每次都重跑 `resolveOptions`，因此 volatile 引用被原地改写后，下一次决策立刻看到新值。
   - schemastery 通过 `createRequire(process.argv[1] ?? import.meta.url)` 从 Host 入口解析，而不是静态 import。
 - **失败模式**：任何字段形状异常都退回默认值，激活不会因 config 失败；volatile 引用的 `get()` 抛错只损失该字段；没有 DSH 安装时只是没有设置表单。
@@ -80,37 +80,36 @@
   3. `plan = planNotification(...)`（结果开关不满足时为 `null`）。
   4. `queued.skip && !autoOutcome` → `fallback-skipped / queued-skip`，返回。
   5. `!autoOutcome && queued !== undefined && announced !== undefined && (queued.seq ?? 0) <= announced` → `fallback-skipped / announced`，返回。
-  6. `queued !== undefined && !queued.skip` → `queued-send`；`cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`；`notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome, dndException })`，返回。
+  6. `queued !== undefined && !queued.skip` → `queued-send`；`cue = autoOutcome ? plan?.sound ?? levelCue : levelCue`；`notify(..., { withSound: queued.withSound, ignorePresence: autoOutcome })`，返回。
   7. `announced !== undefined && !autoOutcome` → `fallback-skipped / announced`，返回。
   8. `plan === null` → 返回（结果开关决定静默）。
   9. `!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)` → `fallback-skipped / children-running`，返回。
-  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`。
-- **勿扰例外跟着结果走**：步骤 6 和 10 传 `dndException = completed | blocked | error | undefined`（正常完成为 `completed`，阻塞回合为 `blocked`，出错为 `error`，截断/中断为 `undefined`）。`observeApproval` 与 `observeQuestion` 传 `blocked`，因为用户正是被这个请求阻塞。`delivery` 只有在对应的 `dndNotifyCompleted`/`dndNotifyBlocked`/`dndNotifyError` 开关打开时才真正放行。
-- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。它们也仍然受勿扰约束：系统处于勿扰时，投递门会压住它们，除非对应的例外开关打开。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`children-running`、`skip`、`announced` 都适用。
+  10. `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`。
+- **`autoOutcome` 的例外边界**：`error/blocked/max-tokens` 会跳过 lead 的 `skip`、跳过 presence 门禁、跳过 `children-running`、跳过 `announced` 拦截；但它们仍然受自己的结果开关约束——`notifyOnError: false` 时 `plan === null`，自动兜底在步骤 8 静默。若此时队列里有非 skip 的消息，步骤 6 会先把它发出去（cue 用 `levelCue`）。`aborted` **不是** `autoOutcome`，因此 presence、`children-running`、`skip`、`announced` 都适用。
 - **`seq` 与 `announced` 的四个例子**：没有队列时被审批打标 `N`，回合末 `queued` 为 `undefined`、`announced = N` → 步骤 7 静默；队列 `seq = N` 被审批打标 `N` → 步骤 5 静默；审批后又写一条 `seq = N+1` → 步骤 5 不成立、步骤 6 发送；审批请求没有 `agent.session` 时不取队列也不打标，回合末照常。
 - **失败模式**：`sessionTitle` 抛错只损失标题；观察函数从不抛；没有 `agent/session` 的审批用 `FALLBACK_TITLE` 且不消费/不打标；`turns`、`pending`、`calls`、`announcedAt` 只在 `session/disposed` 或生命周期清理时释放，长 profile 里 Session 数量决定内存上限。
 - **被测在哪**：`test/plugin.test.js` 的绝大多数用例（85 项）走 `activate`/`apply` 间接覆盖：队列/槽位、重复调用回执、方案 A、presence、声音开关、children、实时字段、标题回退、提醒开关、飞书通道接线。`turn.ts` 不在 `index.ts` 的公开导出里，所以没有直接单测。
 
 ## `delivery.ts`
 
-- **职责**：插件唯一的投递入口。一次调用完成 presence 门禁、判断勿扰是否压住整条提醒（或例外放行）、组装平台请求、spawn 通知、播放 cue、按需把同一条文本交给连接器、写 debug 日志；上层模块只组合文本，不碰进程。
+- **职责**：插件唯一的投递入口。一次调用完成 presence 门禁、组装平台请求、spawn 通知、播放 cue、按需把同一条文本交给连接器、写 debug 日志；上层模块只组合文本，不碰进程。
 - **对外接口**：
   - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`。
-  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean; dndException?: 'completed' | 'blocked' | 'error' }`。
+  - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`。
   - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`。
   - `Delivery { notify; dispose() }`、`createDelivery(deps)`、`createRecorder(file): Recorder`；`deps.connector?: Connector`。
 - **关键不变式**：
   - `notify` 在 `initial.enabled === false` 或 `notification === null` 时直接返回；`enabled` 是创建时快照。
   - presence 门禁只在“有 session 且 `ignorePresence !== true`”时执行；被拦下记 `presence-watching`。`ignorePresence` 只由 `turn.ts` 对 `autoOutcome` 传入。
-  - presence 之后，`notify` 总是调 `dndActive()` 并把真正发送推迟到探测返回。勿扰开启且没有匹配例外时记 `dnd-skipped`，整条提醒都不发——无弹窗、无 cue、无飞书副本；`dndException` 与 `dndNotifyCompleted`/`dndNotifyBlocked`/`dndNotifyError` 匹配时记 `dnd-bypassed` 并照常投递。探测失败按未开启处理（失败开放）。
+  - presence 之后，`notify` 直接把通知交给 `send`；presence 与投递之间没有别的门禁。
   - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由 `notification.sound` 选；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
   - `sendViaConnector` 每投递现读 `feishuSend` 与 `feishuTarget`；`feishuSend` 为假直接返回，`connector` 缺失记 `connector-skipped / connector not wired`。文本由 `connectorText(title, body)` 生成；连接器 Promise 的 `ok/unsupported/失败/reject` 分别记 `connector-sent`/`connector-skipped`/`connector-failed`，从不让异常逃出。
-  - `send` 内部 cue 与通知并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；这道门只现读 `soundEnabled`，关闭时记 `sound-skipped / muted`。勿扰已经在整条提醒层面判过，能走到 `send` 的通知就有资格播放 cue。`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
-  - DND 探测总是会问；2 秒缓存、并发请求共享同一个 in-flight Promise；探测失败按“未开启”处理（失败开放），只有 `probe` 非空才记 `dnd-probe-failed`。
-  - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/dnd-probe-failed/dnd-skipped/dnd-bypassed/connector-sent/connector-skipped/connector-failed`。
+  - cue 与通知在未开启 `soundInNotification` 的后端上并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；这道门现读 `soundEnabled`，关闭时记 `sound-skipped / muted`。`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
+  - `backend.soundInNotification` 为真时，cue 随通知发出：请求里带 `cue`、`withSound`、`soundName`（来自 `deps.cueSounds`），不再调 `playCueIfAllowed`；Focus 由 macOS 自己施加到通知及其声音上。
+  - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/connector-sent/connector-skipped/connector-failed`。
   - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
 - **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
-- **被测在哪**：`test/plugin.test.js` 的发送/音效/勿扰/presence/volume/disabled 用例（含全局声音开关），加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
+- **被测在哪**：`test/plugin.test.js` 的发送/音效/presence/volume/disabled 用例（含全局声音开关），加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
 
 ## `presence.ts`
 
@@ -272,9 +271,6 @@
 | `sound-failed` | `file`, `error` | 音效命令失败或拒绝 |
 | `sound-spawn-failed` | `file`, `error` | 播放器 spawn 同步抛错 |
 | `sound-skipped` | `reason`（`busy`/`muted`）, `cue` | 上一首还在放，或用户关闭了全部 cue |
-| `dnd-probe-failed` | `command`, 可选 `code` 或 `error` | 勿扰探测无法回答（失败开放） |
-| `dnd-skipped` | `outcome`（`completed`/`blocked`/`error`/`null`） | 勿扰压住了整条提醒（截断/中断为 `null`） |
-| `dnd-bypassed` | `outcome`（`completed`/`blocked`/`error`） | 对应例外开关让提醒穿过了勿扰 |
 | `presence-watching` | `session` | 用户正在看，通知被 presence 拦下 |
 | `connector-probe` | `connector`, `ready`, 可选 `reason` | 飞书账号探测的一次真实结果 |
 | `connector-sent` | `connector`, `code`, `detail` | 飞书通道接受了一条消息 |
@@ -290,6 +286,6 @@
 
 ## 半边指针
 
-`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与五组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与四组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
 
 下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。

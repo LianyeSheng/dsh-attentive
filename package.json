@@ -34,6 +34,13 @@
     "icons/*.png",
     "sounds/*.ogg",
     "sounds/*.wav",
+    "src/macos/bin/dsh-attentive-notify",
+    "src/macos/helper/build.sh",
+    "src/macos/helper/main.swift",
+    "src/macos/helper/BundleIdentifierHook.h",
+    "src/macos/helper/BundleIdentifierHook.m",
+    "src/macos/helper/Info.plist",
+    "src/macos/NOTICE",
     "README.md",
     "tools/make-sound.py",
     "tools/make-icons.py"
@@ -55,12 +62,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
-    "test": "pnpm run build && node --test test/",
+    "test": "pnpm run build && node --test \"test/*.test.js\"",
     "prepare": "pnpm run build",
     "prepack": "pnpm run build",
     "prepublishOnly": "pnpm run build",
     "sounds": "python3 tools/make-sound.py",
-    "icons": "python3 tools/make-icons.py"
+    "icons": "python3 tools/make-icons.py",
+    "macos-helper": "bash src/macos/helper/build.sh"
   },
   "keywords": [
     "dsh",

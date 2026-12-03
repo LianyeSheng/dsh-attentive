@@ -9,29 +9,29 @@
   en: 2173889f19ec9fba
   zh: 4d75f7b6e7092658
 /cross-platform-backends/1-the-desktopbackend-contract:
-  en: a187706fb68b67ed
-  zh: 524cabf26916adcb
+  en: 2702611306ed24cc
+  zh: a643971570947825
 /cross-platform-backends/2-run-and-killall:
-  en: 413b74ee1bfb3d39
-  zh: 7cce765979ac651a
+  en: f6702144b613215c
+  zh: 31f415113b46f8ef
 /cross-platform-backends/3-how-one-delivery-unfolds-in-the-platform-layer:
-  en: 69d27570231cb91e
-  zh: aada1891834ec6ae
+  en: d67ea7ca17ac61ba
+  zh: 1ea91a776610b0d9
 /cross-platform-backends/4-linux:
-  en: 44a076b449a1c343
-  zh: 8b3ad8f5b89ad991
+  en: 727e3c71df89b850
+  zh: c2a0b8162b8162af
 /cross-platform-backends/5-macos:
-  en: 715bec5ae07f78dc
-  zh: 0486412c0abb9a8f
+  en: 5b681cb932fdda4e
+  zh: ec8671127a8b811e
 /cross-platform-backends/6-windows:
-  en: afe02b5b9ec66489
-  zh: a5f6281a34d5bdb4
+  en: bdf0e79b33924a0b
+  zh: bb81b3c01a5dbfdf
 /cross-platform-backends/7-adding-a-fourth-platform:
-  en: 100d0c78c56d691d
-  zh: 70e32f263b18c280
+  en: 8e0a5d3d0ccd19c5
+  zh: a15b1736e8426995
 /cross-platform-backends/8-platform-capability-matrix:
-  en: 4c42b59e3356a891
-  zh: 3cc4b04de8db93d4
+  en: fa8b544cf3a6014e
+  zh: 45e9d83649316aa2
 /cross-platform-backends/9-where-to-start-troubleshooting:
-  en: 0506a8d6de55bb74
-  zh: 3d34df2ba1903b4f
+  en: 2a523b11b682af57
+  zh: 6a3455e66bea9bae

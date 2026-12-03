@@ -22,7 +22,7 @@
 - **每回合只提醒一次** —— `notify` 工具决定文案；模型忘记调用时由回合结束兜底，同一回合不会重复打扰。
 - **感知审批与提问** —— 回合因等待你的决定而卡住时，用“需要注意”的提示音和图标提醒，而不是静默结束。
 - **可选飞书 / Lark 通道** —— 通过 DSH 连接器插件和已登录的 `lark-cli` 工作，与桌面弹窗遵循同一道门禁。
-- **Linux、macOS、Windows** —— Linux（X11 或 Wayland）用 `notify-send` 与通知守护进程，macOS 用 `osascript`，Windows 用原生 Toast。
+- **Linux、macOS、Windows** —— Linux（X11 或 Wayland）用 `notify-send` 与通知守护进程，macOS 用随包附带的通知 helper（自定义图标与具名提示音；Focus 由系统应用），Windows 用原生 Toast。
 - **团队安全** —— 只有 Agent 树的 lead 能发提醒，被委派的子 Agent 不会自己弹通知。
 
 如果你以 headless、SSH 或远程机器的方式运行 DSH，飞书通道往往就是唯一能触达你的提醒。
@@ -82,11 +82,13 @@ pnpm run build
 
 | 平台 | 需要 | 说明 |
 | --- | --- | --- |
-| Linux | `notify-send`（libnotify）、通知守护进程（mako / dunst / swaync / Quickshell）与会话 D-Bus；音效还需要 `paplay`、`pw-play`、`ffplay`、`mpv` 或 `aplay` | 唯一支持自定义通知图标和应用名的平台。 |
-| macOS | 系统自带的 `osascript`、`defaults`、`afplay` | 不能自定义通知图标，只有音效和文字。 |
+| Linux | `notify-send`（libnotify）、通知守护进程（mako / dunst / swaync / Quickshell）与会话 D-Bus；音效还需要 `paplay`、`pw-play`、`ffplay`、`mpv` 或 `aplay` | `notify-send -a` 设置应用名；macOS 也支持自定义 outcome 图标。 |
+| macOS | macOS 14+；随 npm 包附带的 `dsh-attentive-notify` helper（已预构建、无需安装），以及系统自带 `osascript`、`afplay` 作为回退 | 可自定义通知图标与具名提示音；Focus 由 macOS 本身施加到弹窗及其声音；弹窗归因 Script Editor。回退路径没有自定义图标，提示音由 `afplay` 播放。 |
 | Windows | 系统自带的 PowerShell 与 .NET | 不能自定义通知图标；Windows 10/11 用 Toast，Windows 8 / Server Core 用托盘气泡。 |
 
 插件声明支持 `linux`、`darwin`、`win32`，其它平台 DSH 会拒绝安装。代码里的 Linux 兜底实现不是支持承诺。
+
+macOS helper 已预构建并做 ad-hoc 签名，安装插件不需要 Xcode，也不需要 Apple 开发者账号。
 
 **注意：Windows 平台未经过测试。**
 

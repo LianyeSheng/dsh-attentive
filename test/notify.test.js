@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -15,7 +15,6 @@ import {
   composeNotification,
   createOptionSource,
   oneLine,
-  parseDndOutput,
   pickPlayer,
   planNotification,
   playerArgs,
@@ -26,6 +25,7 @@ import {
   textOf,
   truncate,
 } from '../dist/index.js'
+import { installNotificationSounds } from '../dist/cues.js'
 
 /** The plugin's copy in the two languages, as a caller writes from it. */
 const zh = notificationText('zh')
@@ -241,6 +241,36 @@ test('a sound resolves against the package directory or an absolute path', () =>
   assert.equal(resolveSound(undefined, dir), '')
 })
 
+test('installNotificationSounds copies cues under stable per-outcome names', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-install-'))
+  const source = join(dir, 'src')
+  mkdirSync(source)
+  const completed = join(source, 'bounce.wav')
+  const attention = join(source, 'spring.wav')
+  writeFileSync(completed, 'completed')
+  writeFileSync(attention, 'attention')
+  const names = installNotificationSounds({ completed, attention, error: '' }, join(dir, 'Sounds'))
+  assert.deepEqual(names, {
+    completed: 'dsh-attentive-completed',
+    attention: 'dsh-attentive-attention',
+    error: '',
+  })
+  assert.equal(existsSync(join(dir, 'Sounds', 'dsh-attentive-completed.wav')), true)
+  assert.equal(readFileSync(join(dir, 'Sounds', 'dsh-attentive-completed.wav'), 'utf8'), 'completed')
+})
+
+test('installNotificationSounds falls back to system sounds on failure', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-install-fail-'))
+  const wav = join(dir, 'ok.wav')
+  const ogg = join(dir, 'bounce.ogg')
+  const blocked = join(dir, 'blocked')
+  writeFileSync(wav, 'wav')
+  writeFileSync(ogg, 'ogg')
+  writeFileSync(blocked, 'this is a file, not a directory')
+  const names = installNotificationSounds({ completed: wav, attention: ogg, error: '' }, blocked)
+  assert.deepEqual(names, { completed: 'Glass', attention: 'Ping', error: '' })
+})
+
 test('each known player gets its own flags and volume', () => {
   assert.deepEqual(playerArgs('paplay', '/s.ogg'), ['--volume=65536', '/s.ogg'], 'playerArgs defaults to full volume')
   assert.deepEqual(playerArgs('paplay', '/s.ogg', 0.5), ['--volume=32768', '/s.ogg'])
@@ -366,15 +396,6 @@ test('the connector options are defaulted and live too', () => {
       assert.ok(node, `the schema declares ${key}`)
       assert.equal(node.meta?.volatile, true, `${key} applies without a reload`)
     }
-  }
-})
-
-test('do-not-disturb probe answers are read leniently', () => {
-  for (const on of ['true', 'TRUE\n', ' 1 ', 'yes', 'on', 'enabled']) {
-    assert.equal(parseDndOutput(on), true, `${JSON.stringify(on)} means on`)
-  }
-  for (const off of ['false', 'FALSE', '0', 'off', '', 'garbage', undefined]) {
-    assert.equal(parseDndOutput(off), false, `${JSON.stringify(off)} means off`)
   }
 })
 

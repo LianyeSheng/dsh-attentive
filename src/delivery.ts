@@ -1,10 +1,9 @@
 /**
  * The one exit every notification leaves through.
  *
- * One call here decides whether the user is watching (presence gate), whether
- * do-not-disturb suppresses the whole reminder or an exception lets it through,
- * hands the popup to the platform backend, plays the outcome's cue, and writes
- * the debug-log row. Nothing above this module touches a process or a backend:
+ * One call here decides whether the user is watching (presence gate), hands the
+ * popup to the platform backend, plays the outcome's cue, and writes the
+ * debug-log row. Nothing above this module touches a process or a backend:
  * `turn.ts`, `tool.ts` and `presence` only compose text and call
  * {@link Delivery.notify}, so there is exactly one place where a popup is
  * suppressed, deduplicated or logged.
@@ -16,13 +15,13 @@
 
 import { appendFile } from 'node:fs/promises'
 
-import type { Options, OptionSource } from './config.ts'
+import type { OptionSource } from './config.ts'
 import { connectorText, FEISHU_CONNECTOR } from './connectors/feishu.ts'
-import { cueFor, type CueFiles } from './cues.ts'
+import { cueFor, type CueFiles, type CueSoundNames } from './cues.ts'
 import { iconFor, type IconSet } from './icons.ts'
 import type { ComposedNotification } from './notify.ts'
 import type {
-  BackendOptions, DeliveryResult, DesktopBackend, DndProbeResult, NotificationRequest,
+  BackendOptions, DeliveryResult, DesktopBackend, NotificationRequest,
 } from './platform/types.ts'
 import type { Presence } from './presence.ts'
 import { plainText } from './text.ts'
@@ -37,11 +36,6 @@ export interface NotifyFlags {
   withSound?: boolean
   /** Skip the presence gate: used for failures and blocks. */
   ignorePresence?: boolean
-  /**
-   * Outcome that may break through do-not-disturb when its switch is on.
-   * Absent for outcomes with no exception (a truncation or an abort).
-   */
-  dndException?: 'completed' | 'blocked' | 'error'
 }
 
 /** How one notification reaches the user. */
@@ -55,14 +49,18 @@ export type Notify = (
 export interface DeliveryDeps {
   backend: DesktopBackend
   /**
-   * Live option source. `soundEnabled`, `volume`, `dndNotifyCompleted`,
-   * `dndNotifyBlocked` and `dndNotifyError` are read per delivery, so a
+   * Live option source. `soundEnabled` and `volume` are read per delivery, so a
    * settings change applies to the next popup; the executable names and the
    * notification style were fixed when the plugin was activated.
    */
   options: OptionSource
   icons: IconSet
   cues: CueFiles
+  /**
+   * Installed sound names for a backend that carries the cue in the
+   * notification; undefined for every other backend.
+   */
+  cueSounds?: CueSoundNames
   record: Recorder
   presence: Presence
   /**
@@ -100,21 +98,30 @@ export function createRecorder(file: string): Recorder {
  * @returns the plugin's only way to raise a popup.
  */
 export function createDelivery(deps: DeliveryDeps): Delivery {
-  const { backend, options, icons, cues, record, presence, connector } = deps
+  const { backend, options, icons, cues, cueSounds, record, presence, connector } = deps
   /** Values that only change when the plugin is remounted. */
   const initial = options.current()
   /** The configured executable and player names, passed through per call. */
   const backendOptions: BackendOptions = {
     command: initial.command,
-    dndCommand: initial.dndCommand,
     player: initial.player,
   }
   /** True while a cue plays, so two simultaneous turns cannot overlap into noise. */
   let sounding = false
-  /** Last do-not-disturb answer; asking is a process, so bursts reuse it briefly. */
-  let dndCache = { at: 0, on: false }
-  /** The probe in flight, shared by every caller while it runs. */
-  let dndInFlight: Promise<boolean> | null = null
+
+  /**
+   * Pick the installed notification-sound name for one cue key.
+   *
+   * @param cue - the cue key; `null` means "this notification has no cue".
+   * @returns the sound name, or `''` when this cue is silent.
+   */
+  const soundNameFor = (cue: string | null): string => {
+    if (cueSounds === undefined) return ''
+    if (cue === 'error') return cueSounds.error
+    if (cue === 'attention') return cueSounds.attention
+    if (cue === 'completed') return cueSounds.completed
+    return ''
+  }
 
   /**
    * Play one cue, unless one is already playing.
@@ -152,47 +159,9 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     })
   }
 
-  /**
-   * Ask the platform whether do-not-disturb is on.
-   *
-   * A failure to answer counts as "off": a notification still deserves to be
-   * delivered on a machine with no way to answer. The answer is cached for two seconds so
-   * a burst of turns asks once, and concurrent callers share one probe.
-   *
-   * @returns whether do-not-disturb is on.
-   */
-  const dndActive = (): Promise<boolean> => {
-    if (Date.now() - dndCache.at < 2000) return Promise.resolve(dndCache.on)
-    if (dndInFlight !== null) return dndInFlight
-    let probe: Promise<DndProbeResult>
-    try {
-      probe = backend.dndEnabled(backendOptions)
-    } catch (error) {
-      record('dnd-probe-failed', { command: initial.dndCommand, error: String(error) })
-      return Promise.resolve(false)
-    }
-    dndInFlight = probe
-      .catch((): DndProbeResult => ({ on: false, probe: '' }))
-      .then((result) => {
-        if (result.failure !== undefined && result.probe !== '') {
-          const fields: Record<string, unknown> = { command: result.probe }
-          // The original row carries an exit code only when the probe ran and
-          // reported one; a probe that never started has none.
-          if (result.failure.code !== undefined) fields.code = result.failure.code
-          record('dnd-probe-failed', fields)
-        }
-        dndInFlight = null
-        dndCache = { at: Date.now(), on: result.on }
-        return result.on
-      })
-    return dndInFlight
-  }
 
   /**
    * Play the cue unless the user muted every cue.
-   *
-   * Do-not-disturb is decided once, for the whole reminder, in {@link notify};
-   * a notification that reaches this point is already cleared to be delivered.
    *
    * @param key - the cue key of the notification being delivered.
    */
@@ -204,19 +173,6 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     playCue(key)
   }
 
-  /**
-   * Whether do-not-disturb lets one outcome through.
-   *
-   * @param live - the option values to read.
-   * @param exception - the outcome this delivery asked to exempt, if any.
-   * @returns true only when the matching exception switch is on.
-   */
-  const dndBypass = (live: Options, exception: NotifyFlags['dndException']): boolean => {
-    if (exception === 'completed') return live.dndNotifyCompleted
-    if (exception === 'blocked') return live.dndNotifyBlocked
-    if (exception === 'error') return live.dndNotifyError
-    return false
-  }
 
   /**
    * Also hand one delivered notification to the connector channel.
@@ -274,6 +230,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    */
   const send = (notification: ComposedNotification, withSound: boolean): void => {
     if (!initial.enabled) return
+    const carriesSound = backend.soundInNotification === true
     const icon = iconFor(icons, notification.sound)
     // Titles arrive composed, but the tool's own value is not guaranteed to be
     // flattened, so the title is cleaned once more here.
@@ -286,6 +243,9 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       // The value comes from the profile; the platform's own tool validates it.
       urgency: initial.urgency as NotificationRequest['urgency'],
       timeoutMs: initial.timeoutMs,
+      cue: notification.sound,
+      withSound,
+      soundName: carriesSound && withSound ? soundNameFor(notification.sound) : '',
     }
     // The extra channel goes out on its own: a backend that cannot spawn, or a
     // Feishu call that fails, must not silence the other path.
@@ -297,7 +257,9 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       record('spawn-failed', { error: String(error) })
       return
     }
-    if (withSound) playCueIfAllowed(notification.sound)
+    // A sound-carrying backend already handed the cue to the platform; playing
+    // afplay here too would double the sound and bypass Focus.
+    if (withSound && !carriesSound) playCueIfAllowed(notification.sound)
     void pending.then((result) => {
       // A null code is a backend that reported a spawn failure (macOS and
       // Windows keep the code nullable); undefined is one that never answered.
@@ -331,26 +293,12 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
    */
   const notify: Notify = (session, notification, flags = {}) => {
     if (!initial.enabled || notification === null) return
-    const { withSound = true, ignorePresence = false, dndException } = flags
+    const { withSound = true, ignorePresence = false } = flags
     if (!ignorePresence && session !== undefined && presence.watching(session)) {
       record('presence-watching', { session: String(session.id) })
       return
     }
-    // Do-not-disturb gates the whole reminder: popup, cue and connector copy.
-    // The probe is cached for two seconds, so a burst still asks once.
-    void dndActive().then((on) => {
-      if (!on) {
-        send(notification, withSound)
-        return
-      }
-      const live = options.current()
-      if (dndBypass(live, dndException)) {
-        record('dnd-bypassed', { outcome: dndException })
-        send(notification, withSound)
-        return
-      }
-      record('dnd-skipped', { outcome: dndException ?? null })
-    })
+    send(notification, withSound)
   }
 
   return {

@@ -96,9 +96,6 @@ export const FALLBACKS: Readonly<Record<string, unknown>> = {
   notifyOnError: true,
   notifyOnAttention: true,
   notifyOnAborted: false,
-  dndNotifyCompleted: false,
-  dndNotifyBlocked: false,
-  dndNotifyError: false,
   suppressWhileChildrenRun: true,
   debugPresence: false,
   feishuSend: false,
@@ -112,13 +109,6 @@ export const NOTIFICATION_FIELDS: readonly string[] = [
   'notifyOnAttention',
   'notifyOnAborted',
   'suppressWhileChildrenRun',
-]
-
-/** The switches the "During Do Not Disturb" section renders, top to bottom. */
-export const DND_FIELDS: readonly string[] = [
-  'dndNotifyCompleted',
-  'dndNotifyBlocked',
-  'dndNotifyError',
 ]
 
 /**

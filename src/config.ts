@@ -65,15 +65,6 @@ try {
     soundEnabled: z.boolean().default(true)
       .description('Play the reminder cue. Turning it off silences every cue while the popup, the unread mark and the Feishu copy still go out.')
       .volatile(),
-    dndNotifyCompleted: z.boolean().default(false)
-      .description('During do-not-disturb, still notify when a turn completes normally.')
-      .volatile(),
-    dndNotifyBlocked: z.boolean().default(false)
-      .description('During do-not-disturb, still notify when a turn is blocked or waits for an approval or an answer.')
-      .volatile(),
-    dndNotifyError: z.boolean().default(false)
-      .description('During do-not-disturb, still notify when a turn fails.')
-      .volatile(),
     suppressWhileChildrenRun: z.boolean().default(true)
       .description('Stay silent when the lead ends a turn only to wait for its delegated workers.')
       .volatile(),
@@ -123,13 +114,6 @@ export interface Options {
   soundEnabled: boolean
   volume: number
   player: string
-  /** Break through do-not-disturb for normally completed turns. */
-  dndNotifyCompleted: boolean
-  /** Break through do-not-disturb for blocked turns and blocking requests. */
-  dndNotifyBlocked: boolean
-  /** Break through do-not-disturb for failed turns. */
-  dndNotifyError: boolean
-  dndCommand: string
   /** Also send every delivered notification through the Feishu connector. */
   feishuSend: boolean
   /**
@@ -177,12 +161,6 @@ export const DEFAULTS: Options = {
   soundEnabled: true,
   volume: 0.85,
   player: '',
-  // Do-not-disturb is always respected; these three exceptions stay off, so
-  // every reminder is held back unless the user opts that outcome back in.
-  dndNotifyCompleted: false,
-  dndNotifyBlocked: false,
-  dndNotifyError: false,
-  dndCommand: '',
   // The connector is an extra copy of each notification, not a replacement: the
   // popup still goes out first and the two channels never wait on each other.
   feishuSend: false,

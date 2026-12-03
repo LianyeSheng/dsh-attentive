@@ -2,9 +2,8 @@
  * The one interface the rest of the plugin talks to the desktop through.
  *
  * Everything that differs between operating systems stays below this line: how
- * a popup is raised, how "do not disturb" is read, and which process plays a
- * cue. The Host half above it knows nothing about `notify-send`, PowerShell or
- * `osascript`.
+ * a popup is raised and which process plays a cue. The Host half above it knows
+ * nothing about `notify-send`, PowerShell or `osascript`.
  *
  * The contract is deliberately promise-based and exception-free: a backend
  * either performs the action or reports why it could not, and the caller owns
@@ -28,6 +27,12 @@ export interface NotificationRequest {
   urgency: 'low' | 'normal' | 'critical'
   /** How long the platform should keep the popup, in milliseconds. */
   timeoutMs: number
+  /** Outcome cue key, for a backend that carries the cue inside the notification. */
+  cue?: string | null
+  /** Whether this delivery wants its cue; read only by sound-carrying backends. */
+  withSound?: boolean
+  /** Installed notification-sound name for a sound-carrying backend; empty is silent. */
+  soundName?: string
 }
 
 /** What one attempt did; the caller turns this into a debug-log row. */
@@ -44,22 +49,11 @@ export interface DeliveryResult {
   unsupported?: boolean
 }
 
-/** What reading "do not disturb" produced. */
-export interface DndProbeResult {
-  /** True only when the platform positively reported do-not-disturb on. */
-  on: boolean
-  /** Identity of the probe, for the debug log: `qs`, `defaults`, `reg`. */
-  probe: string
-  /** Present when the probe could not answer at all. */
-  failure?: { code?: number | null; error?: string }
-}
 
 /** Per-call knobs; the Linux backend is the only one that reads any of them. */
 export interface BackendOptions {
   /** Linux only: the `notify-send` executable to run. */
   command?: string
-  /** Linux only: replace the built-in do-not-disturb probe with this executable. */
-  dndCommand?: string
   /** Linux only: the audio player; empty auto-detects one on `PATH`. */
   player?: string
 }
@@ -79,10 +73,14 @@ export interface DesktopBackend {
   readonly id: PlatformId
   /** The cue format this platform can play. */
   readonly cueFormat: CueFormat
+  /**
+   * True when `notify` delivers the cue together with the notification, so the
+   * platform (not the plugin) decides whether Focus silences it and the caller
+   * must not play a cue separately.
+   */
+  readonly soundInNotification?: boolean
   /** Raise one popup; never throws. */
   notify(request: NotificationRequest, options: BackendOptions): Promise<DeliveryResult>
-  /** Read the platform's do-not-disturb state; never throws. */
-  dndEnabled(options: BackendOptions): Promise<DndProbeResult>
   /** Play one cue file at a normalized volume; never throws. */
   playCue(file: string, volume: number, options: BackendOptions): Promise<DeliveryResult>
   /** Kill every child this backend still owns; called when the plugin unloads. */

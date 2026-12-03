@@ -12,14 +12,14 @@
   en: 46280341a7f84028
   zh: f7ba903a58e48b99
 /module-technical-design/config-ts:
-  en: 75f593c8f8d26ae7
-  zh: 6d2bfcce223fb879
+  en: e57a18d093423766
+  zh: 75865969a4141b04
 /module-technical-design/turn-ts:
-  en: 38fac18caf769e20
-  zh: aa9b17eee670236b
+  en: 48db703ec5041b51
+  zh: 598e9c79b8471ca4
 /module-technical-design/delivery-ts:
-  en: 534234433ebddd8e
-  zh: 94758d42c2f6568e
+  en: c2924b0fe2ceb5b5
+  zh: d023c00fa97f120d
 /module-technical-design/presence-ts:
   en: f9f6dad58a4c3106
   zh: 390943e6611ef799
@@ -48,8 +48,8 @@
   en: 7481b882cf37ea9c
   zh: 7744ab7c6e1d3998
 /module-technical-design/log-events-and-fields:
-  en: 7c1582c80dec2e9e
-  zh: dac9da9cafeadda2
+  en: 947f4c820b721008
+  zh: d0cf2bcdf5eb42a4
 /module-technical-design/pointers-to-the-other-halves:
-  en: c70eba1ed411f105
-  zh: 34df6b70414c4b98
+  en: 06d42d4c8bc711f9
+  zh: a129caa6b428a9b9

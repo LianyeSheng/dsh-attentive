@@ -1,22 +1,45 @@
 /**
- * macOS backend: `osascript` for the popup, `defaults` for do-not-disturb, and
- * `afplay` for the cue.
+ * macOS backend: `osascript` for the popup and `afplay` for the cue.
  *
  * Same shape as the Linux backend: the executable names are injectable, every
  * script and argv is built by an exported pure function so it can be asserted
- * without a Mac, and each action is one `run` call. `osascript`, `defaults` and
- * `afplay` ship with macOS, so this backend installs nothing.
+ * without a Mac, and each action is one `run` call. `osascript` and `afplay`
+ * ship with macOS, so this backend installs nothing.
  */
 
 import type { ChildProcess } from 'node:child_process'
+import { accessSync, constants } from 'node:fs'
+import { join } from 'node:path'
 
 import { killAll, run, type RunResult } from './run.ts'
 import type {
-  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, DndProbeResult, NotificationRequest,
+  BackendOptions, CueFormat, DeliveryResult, DesktopBackend, NotificationRequest,
 } from './types.ts'
 
 /** Formats `afplay` decodes; a cue in any other format falls back to the beep. */
 export const AFPLAY_EXTENSIONS = ['.wav', '.aiff', '.aif', '.mp3', '.m4a'] as const
+
+/** Bundle id the helper impersonates; the same attribution the osascript path has. */
+export const NOTIFICATION_SENDER = 'com.apple.ScriptEditor2'
+
+/** Helper binary location inside the package. */
+const HELPER_RELATIVE_PATH = join('src', 'macos', 'bin', 'dsh-attentive-notify')
+
+/**
+ * True when a bundled helper can actually be executed.
+ *
+ * @param path - candidate binary path.
+ * @returns true when the file exists and is executable by this user.
+ */
+function isExecutable(path: string): boolean {
+  if (path === '') return false
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** Executable names this backend runs; tests point them at fakes. */
 export interface DarwinCommands {
@@ -24,12 +47,15 @@ export interface DarwinCommands {
   osascript: string
   /** Plays one cue file. */
   afplay: string
-  /** Reads the Notification Centre preference. */
-  defaults: string
 }
 
 /** Everything `createDarwinBackend` accepts. */
 export interface DarwinOverrides extends Partial<DarwinCommands> {
+  /** Absolute path of the bundled notification helper; defaults to the package build. */
+  helperPath?: string
+  /** Package root, used to locate the bundled helper. */
+  packageDir?: string
+
   /**
    * Environment reserved for a future `terminal-notifier` lookup on `PATH`;
    * defaults to `process.env`. Nothing reads it yet.
@@ -37,8 +63,26 @@ export interface DarwinOverrides extends Partial<DarwinCommands> {
   env?: Readonly<Record<string, string | undefined>>
 }
 
-/** Arguments of the do-not-disturb probe, without the executable. */
-const DND_ARGS = ['-currentHost', 'read', 'com.apple.notificationcenterui', 'doNotDisturb']
+/**
+ * Build the argv for the bundled macOS notification helper.
+ *
+ * The helper carries the cue itself, so the notification reaches Notification
+ * Center with a custom icon and a named sound and the system applies Focus.
+ * App name is shown as the subtitle, exactly like the
+ * osascript path.
+ *
+ * @param request - the notification, with `soundName` resolved by the caller.
+ * @returns argument list, without the executable.
+ */
+export function darwinHelperArgs(request: NotificationRequest): string[] {
+  const args = ['--title', request.title, '--message', request.body, '--sender', NOTIFICATION_SENDER]
+  if (request.appName !== '') args.push('--subtitle', request.appName)
+  if (typeof request.soundName === 'string' && request.soundName !== '') {
+    args.push('--sound', request.soundName)
+  }
+  if (typeof request.icon === 'string' && request.icon.startsWith('/')) args.push('--icon', request.icon)
+  return args
+}
 
 /** AppleScript run instead of `afplay` when the cue is not a decodable format. */
 const BEEP_SCRIPT = 'beep'
@@ -82,23 +126,6 @@ export function appleScriptFor(request: NotificationRequest): string {
   const appName = escapeAppleScript(request?.appName ?? '')
   const subtitle = appName === '' ? '' : ` subtitle "${appName}"`
   return `display notification "${body}" with title "${title}"${subtitle}`
-}
-
-/**
- * Read what `defaults read … doNotDisturb` printed.
- *
- * The value is a bare boolean-ish token (`1`, `0`, `true`, …) with a possible
- * trailing newline. Anything unrecognised is reported as "not on": muting a
- * cue is the destructive mistake, so a broken probe must never silence
- * notifications.
- *
- * @param text - the probe's standard output.
- * @returns true only for an explicit "on".
- */
-export function parseDndDefaults(text: unknown): boolean {
-  if (typeof text !== 'string') return false
-  const value = text.trim().toLowerCase()
-  return value === '1' || value === 'true' || value === 'yes' || value === 'on' || value === 'enabled'
 }
 
 /**
@@ -171,7 +198,13 @@ async function guarded<T>(action: () => Promise<T>, fallback: T): Promise<T> {
  * @returns one backend; it spawns nothing until it is asked to do something.
  */
 export function createDarwinBackend(overrides: DarwinOverrides = {}): DesktopBackend {
-  const { osascript = 'osascript', afplay = 'afplay', defaults = 'defaults' } = overrides
+  const { osascript = 'osascript', afplay = 'afplay' } = overrides
+  // The bundled helper is preferred when present; a checkout without a build of
+  // it (or an unsupported macOS) still gets the osascript + afplay paths.
+  const helper = overrides.helperPath ?? (
+    overrides.packageDir === undefined ? '' : join(overrides.packageDir, HELPER_RELATIVE_PATH)
+  )
+  const helperReady = isExecutable(helper)
   // Accepted for parity with the Linux backend, where the player is located on
   // `PATH`; macOS ships every executable below, so no lookup needs it yet.
   void (overrides.env ?? process.env)
@@ -184,22 +217,21 @@ export function createDarwinBackend(overrides: DarwinOverrides = {}): DesktopBac
     // `afplay` decodes WAV and the usual lossy formats but not the shipped Ogg
     // Vorbis cues; for those the Host resolves a `.wav` sibling.
     cueFormat: 'wav' satisfies CueFormat,
+    // With the helper, the notification carries its own sound and macOS applies
+    // Focus; no separate afplay is needed.
+    soundInNotification: helperReady,
 
     async notify(request: NotificationRequest, _options: BackendOptions): Promise<DeliveryResult> {
+      if (helperReady) {
+        return guarded(async () => {
+          const result = await run(helper, darwinHelperArgs(request), { stderr: 2000 }, children)
+          return delivered(result)
+        }, { ok: false, detail: 'notification helper did not run' })
+      }
       return guarded(async () => {
         const result = await run(osascript, ['-e', appleScriptFor(request)], { stderr: 2000 }, children)
         return delivered(result)
       }, { ok: false, detail: 'osascript did not run' })
-    },
-
-    async dndEnabled(_options: BackendOptions): Promise<DndProbeResult> {
-      return guarded(async () => {
-        const result = await run(defaults, DND_ARGS, { stdout: 200 }, children)
-        if (result.error !== undefined) return { on: false, probe: 'defaults', failure: { error: result.error } }
-        if (result.code !== 0) return { on: false, probe: 'defaults', failure: { code: result.code } }
-        // The reading is only trusted when it says "on"; see `parseDndDefaults`.
-        return { on: parseDndDefaults(result.stdout), probe: 'defaults' }
-      }, { on: false, probe: 'defaults', failure: { error: 'defaults did not run' } })
     },
 
     async playCue(file: string, volume: number, _options: BackendOptions): Promise<DeliveryResult> {

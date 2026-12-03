@@ -2,14 +2,14 @@
 
 [English](/docs/client.md) | 中文
 
-这份文件回答：浏览器半边的源码怎样拆成 `src/client/core/` 与 `src/client/ui/`、构建怎样把它们拼成单个 `dist/client.js` 静态脚本、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页五组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
+这份文件回答：浏览器半边的源码怎样拆成 `src/client/core/` 与 `src/client/ui/`、构建怎样把它们拼成单个 `dist/client.js` 静态脚本、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
 
 ## 1. 源码布局与单文件构建
 
 `package.json` 声明 `dsh.client = { platform: 'web', immediately: true }`，`exports['./client']` 指向 `dist/client.js`。这个文件由浏览器模块加载器当静态脚本加载，约定是：
 
 - **源码拆分，构建产出单文件**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 和 `strict: true` 编译 `src/client.ts` 与 `src/client/**/*.ts`；`tsconfig.json` 排除 `src/client/**`，Host 构建看不到这些模块。`scripts/build-client-bundle.mjs` 按依赖顺序拼接编译后的模块，剥掉顶层 `import`/`export`（type-only import 已被 tsc 擦除），把 `dist/i18n.js` 的通用 `localizeText`/`resolveLocale` 运行时注入顶部，写出唯一的 `dist/client.js`，并删除中间目录 `dist/client/`。构建会拒绝任何残留的顶层 import/export 或重复顶层声明，所以最终文件仍是没有运行时 import/export、没有 JSX 的 classic script。`pnpm run build` 就是两次 tsc 加这个脚本。
-- **源码布局**。`src/client.ts` 是入口（`window.__ModuleLoader__.load`、`apply`、心跳监听、面板订阅和 slot 注册）；`src/client/core/` 放 `constants`、`types`、`helpers`、`connectors`、`presence`、`panel-model`（快照、滑杆、兜底值和单位换算）和 `panel`（设置 store 与连接器账号流）；`src/client/ui/` 放 `copy`、`styles`、`controls`（共享行、开关与滑杆）、`section`（编排器）和 `sections/{settings,connectors,notifications,dnd,developer}`。`Window` 扩写在 `core/types.ts`。
+- **源码布局**。`src/client.ts` 是入口（`window.__ModuleLoader__.load`、`apply`、心跳监听、面板订阅和 slot 注册）；`src/client/core/` 放 `constants`、`types`、`helpers`、`connectors`、`presence`、`panel-model`（快照、滑杆、兜底值和单位换算）和 `panel`（设置 store 与连接器账号流）；`src/client/ui/` 放 `copy`、`styles`、`controls`（共享行、开关与滑杆）、`section`（编排器）和 `sections/{settings,connectors,notifications,developer}`。`Window` 扩写在 `core/types.ts`。
 - 模块体执行时立刻调用 `window.__ModuleLoader__.load`：
 
 ```js
@@ -101,7 +101,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 - `subject` 由页面传入；`Section` 只在 `subject.pkg?.name === 'dsh-attentive'` 时渲染，其它插件的页返回 `null`。bundle 页和 row 页都会命中（两者都带 `pkg`），`subject.kind` 不做限制。
 - 组件用 `React.useSyncExternalStore(panel.subscribe, panel.getSnapshot)` 取整份 `PanelSnapshot`；首次渲染到本插件页面时 `panel.begin()` 才发起 `describe()`（别人不会为这个页面付一次序列化成本）。
-- 五组 section，顺序固定：
+- 四组 section，顺序固定：
 
 | section | 字段 | 控件 |
 | --- | --- | --- |
@@ -110,7 +110,6 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | 设置 | `volume` | 百分比滑块；右侧的喇叭按钮开关 `soundEnabled`，静音时滑块禁用 |
 | 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
 | 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`suppressWhileChildrenRun` | 五个开关，顺序即数组顺序 |
-| 勿扰时通知 | `dndNotifyCompleted`、`dndNotifyBlocked`、`dndNotifyError` | 三个开关，顺序即数组顺序 |
 | 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
 
 - 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
@@ -135,7 +134,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 `panel.display(field)` 的优先级固定为：`pending` → 浏览器配置引用（`config[field].get()`，Host 推送的最新值）→ `describe` 返回的 `value` → schema 默认值 → 文件内 `FALLBACKS`。这解释了为什么面板改完不重载也能立刻看到值：写入成功后 Host 会把新值通过 config 引用推回来，`display` 直接读引用，而不是等下一次 `describe`。
 
-可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 16 个；`describe` 的 schema 就是这 16 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
+可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 13 个；`describe` 的 schema 就是这 13 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
 
 ## 6. 连接器分组的门控
 
@@ -185,7 +184,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 ## 8. 失败模式与测试
 
-- **没有 settings 服务**：`status = 'unavailable'`，五组 section 照常渲染（开关/滑块/文本框禁用，连接器组给出自己的提示或保持禁用），心跳和开发者指示器继续工作；`test/client.test.js` 的“完全没有设置服务时，心跳仍然照常上报”固定这一点。
+- **没有 settings 服务**：`status = 'unavailable'`，四组 section 照常渲染（开关/滑块/文本框禁用，连接器组给出自己的提示或保持禁用），心跳和开发者指示器继续工作；`test/client.test.js` 的“完全没有设置服务时，心跳仍然照常上报”固定这一点。
 - **找不到 namespace 或 `describe` 失败**：`status = 'unavailable'`，只改提示文案；`writable === false` 时 `status = 'ready'` 但每个字段都禁用。两种情况都不会抛到页面外。
 - **写失败/冲突**：冲突只重试一次，失败后保留乐观值并在行下显示原因；Remote 调用失败不会冒泡成未捕获 rejection。
 - **连接器流不可用/超时/无条目**：分别落到 `no-connectors`/`disconnected`/`not-installed`，开关保持禁用，提示行说明下一步；5 秒首帧超时会 abort 当前流，下一次挂载重试，不会无限等待。
@@ -194,17 +193,17 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 - **加载失败**：模块体在加载时调用 `window.__ModuleLoader__`，没有 `window` 会在 import 阶段抛错；`factory` 从 `require('react')` 拿不到 React 会在激活阶段抛错。这两者都是环境问题，不是运行时降级点。
 - **已知限制**：面板文案（`UI_TEXT`）和它的 `UiCopy` 形状都在 `src/client/ui/copy.ts`；这张表随 `dist/client.js` 一起编译，不来自 `locale/*.json`，所以改文案要改 `src/client/ui/copy.ts` 里的 `zh`/`en` 一对并重新构建。构建只从 Host 注入通用的 `localizeText`/`resolveLocale` 运行时。带槽位的行是 `{name}`/`{seconds}` 模板，由客户端自己的 `format` 填空，不再是函数。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
 
-测试集中在 `test/client.test.js`（44 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、五组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
+测试集中在 `test/client.test.js`（44 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
 
 | 测试组 | 固定的行为 |
 | --- | --- |
 | heartbeat | 可见/聚焦/活动三条同时满足才 mark；hold 过期停 mark；hold 值每拍现读；无主视图 Session 不 mark；mark 的 payload 是 acknowledge |
 | listeners | 八个事件的 target/type/passive/capture 与代码一致；清理函数移除计时器与全部监听器 |
 | panel subject | 非本插件的 subject 返回 `null`；未打开详情页不 `describe` |
-| panel controls | 五组 section 的标题与语言切换；16 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
+| panel controls | 四组 section 的标题与语言切换；13 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
 | settings write | 开关/语言分段写入带 revision；冲突重新 describe 后重试一次；返回的新 revision 供下一次写入；`ctx.get` 暴露命名空间也可写 |
 | settings absent | 无设置服务时控件禁用并提示，心跳照常；找不到命名空间同样降级；只有 volatile 字段可改 |
 | connector gate | 无 `connectorAccounts` → `no-connectors`；有流但无飞书条目 → `not-installed`；`connected` 才让开关可动；`checking`/`disconnected`/5 秒超时/流抛错各有提示；schema 缺字段 → `unsupported`；卸载 abort 账号流 |
 | store contract | `getSnapshot` 稳定、订阅可退订、touch/wake/beat 的语义与快照字段 |
 
-下一份：`docs/configuration.md` 是 39 项配置与常见组合的参考。
+下一份：`docs/configuration.md` 是 35 项配置与常见组合的参考。
