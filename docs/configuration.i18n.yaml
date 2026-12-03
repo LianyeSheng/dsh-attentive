@@ -11,21 +11,21 @@
 /configuration-reference/1-resolution-rules:
   en: f584622bf669806e
   zh: 531de97019441619
-/configuration-reference/2-all-37-settings:
-  en: b4968ef09e8741ad
-  zh: b480f65ed4a44490
+/configuration-reference/2-all-39-settings:
+  en: 851f2342ee611c3b
+  zh: a626b2014e31d902
 /configuration-reference/3-volatile-semantics:
-  en: 0bc230f20f967bb1
-  zh: 918601ca2453674b
+  en: c7de9af15ee13050
+  zh: 17a2823f09d91596
 /configuration-reference/4-the-connector-channel-feishusend-feishutarget:
-  en: 491d3f10b05ca08f
-  zh: 45d7390c5f54cdfe
+  en: 7a8ba30c23580eb3
+  zh: f40af1ceabc49001
 /configuration-reference/5-presencewindowms-and-activityholdms:
   en: 5b1a61b1eab46d8c
   zh: ec4d5ef382656df4
 /configuration-reference/6-common-combinations:
-  en: a9d036903970b18a
-  zh: 3c0ecd87fe60a129
+  en: ce06b555fc2f916e
+  zh: e5e81e13abc59ef0
 /configuration-reference/7-quick-reference-how-a-change-takes-effect:
-  en: 92df9778f67abff2
-  zh: f2f8cb76d76f63fb
+  en: 9efbcaae5ed8020d
+  zh: 7bf99885842b2cb6

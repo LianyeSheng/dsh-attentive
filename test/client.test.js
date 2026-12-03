@@ -267,15 +267,17 @@ function createReactHarness() {
 /** Every field the panel can change, as a Schemastery node per field. */
 const SCHEMA_FIELDS = {
   language: { type: 'union', meta: { default: 'auto' }, list: [] },
-  activityHoldMs: { type: 'number', meta: { default: 30000, min: 3000, max: 600000 } },
+  activityHoldMs: { type: 'number', meta: { default: 6000, min: 3000, max: 600000 } },
   presenceWindowMs: { type: 'number', meta: { default: 1500 } },
-  minTurnMs: { type: 'number', meta: { default: 0 } },
+  soundEnabled: { type: 'boolean', meta: { default: true } },
   volume: { type: 'number', meta: { default: 0.85 } },
   notifyOnCompleted: { type: 'boolean', meta: { default: true } },
   notifyOnError: { type: 'boolean', meta: { default: true } },
   notifyOnAttention: { type: 'boolean', meta: { default: true } },
   notifyOnAborted: { type: 'boolean', meta: { default: false } },
-  respectDnd: { type: 'boolean', meta: { default: true } },
+  dndNotifyCompleted: { type: 'boolean', meta: { default: false } },
+  dndNotifyBlocked: { type: 'boolean', meta: { default: false } },
+  dndNotifyError: { type: 'boolean', meta: { default: false } },
   suppressWhileChildrenRun: { type: 'boolean', meta: { default: true } },
   debugPresence: { type: 'boolean', meta: { default: false } },
   feishuSend: { type: 'boolean', meta: { default: false } },
@@ -905,22 +907,24 @@ test('settings are not read until the bundle detail page opens', async () => {
   }
 })
 
-test('the four section titles follow the interface language', async () => {
+test('the five section titles follow the interface language', async () => {
   const run = start()
   try {
     const zh = await open(run)
-    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(zh.text, /设置/)
     assert.match(zh.text, /连接器/)
     assert.match(zh.text, /通知/)
+    assert.match(zh.text, /勿扰时通知/)
     assert.match(zh.text, /开发者/)
 
     run.setLocale('en')
     const en = render(run)
-    assert.deepEqual(en.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(en.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(en.text, /Settings/)
     assert.match(en.text, /Connectors/)
     assert.match(en.text, /Notifications/)
+    assert.match(en.text, /During Do Not Disturb/)
     assert.match(en.text, /Developer/)
     assert.doesNotMatch(en.text, /连接器/)
     assert.doesNotMatch(en.text, /开发者/)
@@ -940,7 +944,7 @@ test('the plugin language setting overrides the interface language', async () =>
   }
 })
 
-test('the controls cover every field in the settings, connectors, notifications and developer sections', async () => {
+test('the controls cover every field in the settings, connectors, notifications, DND and developer sections', async () => {
   const run = start()
   try {
     const view = await open(run)
@@ -948,24 +952,27 @@ test('the controls cover every field in the settings, connectors, notifications 
       'language',
       'activityHoldMs',
       'presenceWindowMs',
-      'minTurnMs',
       'volume',
       'feishuSend',
       'notifyOnCompleted',
       'notifyOnError',
       'notifyOnAttention',
       'notifyOnAborted',
-      'respectDnd',
       'suppressWhileChildrenRun',
+      'dndNotifyCompleted',
+      'dndNotifyBlocked',
+      'dndNotifyError',
       'debugPresence',
     ])
-    assert.equal(view.switches.length, 8, '飞书开关、六个通知开关加调试模式')
+    assert.equal(view.switches.length, 10, '飞书开关、五个通知开关、三个勿扰开关加调试模式')
+    assert.match(view.text, /勿扰时仍提醒任务完成/)
+    assert.match(view.text, /勿扰时仍提醒阻塞/)
+    assert.match(view.text, /勿扰时仍提醒出错/)
     assert.equal(view.field('feishuSend').props.disabled, true, '没有连接器时飞书开关禁用')
 
     for (const [field, range] of Object.entries({
       activityHoldMs: ['3', '600', '1'],
       presenceWindowMs: ['1', '10', '0.5'],
-      minTurnMs: ['0', '120', '5'],
       volume: ['0', '100', '1'],
     })) {
       const slider = view.field(field)
@@ -979,8 +986,58 @@ test('the controls cover every field in the settings, connectors, notifications 
     assert.match(textOf(view.choices()), /自动/)
     assert.match(textOf(view.choices()), /中文/)
     assert.match(textOf(view.choices()), /English/)
-    assert.match(view.text, /30 秒/, '离开间隔的默认读数按秒显示')
+    assert.match(view.text, /6 秒/, '离开间隔的默认读数按秒显示')
     assert.match(view.text, /85%/)
+  } finally {
+    run.stop()
+  }
+})
+
+test('音量行的喇叭按钮直接开关声音，静音时滑块禁用', async () => {
+  const run = start()
+  try {
+    let view = await open(run)
+    const sound = view.field('soundEnabled')
+    assert.equal(sound.props.type, 'button', '声音开关是按钮，不是滑块')
+    assert.equal(sound.props['aria-pressed'], true, '默认有声')
+    assert.equal(sound.props.title, '静音', '有声时按钮的动作是静音')
+    assert.equal(view.field('volume').props.disabled, false)
+
+    sound.props.onClick()
+    await run.settle()
+    assert.deepEqual(run.settings.calls.update, [
+      { ns: 'include:dsh-attentive', patch: { soundEnabled: false }, expected: 3 },
+    ])
+
+    view = render(run)
+    assert.equal(view.field('soundEnabled').props['aria-pressed'], false, '写入后乐观显示为静音')
+    assert.equal(view.field('soundEnabled').props.title, '开启声音')
+    assert.equal(view.field('volume').props.disabled, true, '静音时音量滑块不可用')
+
+    view.field('soundEnabled').props.onClick()
+    await run.settle()
+    view = render(run)
+    assert.equal(view.field('soundEnabled').props['aria-pressed'], true)
+    assert.equal(view.field('volume').props.disabled, false, '恢复有声后滑块重新可用')
+    assert.deepEqual(run.settings.calls.update[1], {
+      ns: 'include:dsh-attentive',
+      patch: { soundEnabled: true },
+      expected: 4,
+    })
+  } finally {
+    run.stop()
+  }
+})
+
+test('旧 schema 没有声音字段时按钮禁用，音量滑块保持可用', async () => {
+  const fields = { ...SCHEMA_FIELDS }
+  delete fields.soundEnabled
+  const run = start({ settings: createSettings({ fields }) })
+  try {
+    const view = await open(run)
+    assert.equal(view.field('soundEnabled').props.disabled, true, '无法写入就不给按')
+    assert.match(view.field('soundEnabled').props.title, /改不了/, '禁用时说明原因')
+    assert.equal(view.field('volume').props.disabled, false, '旧 schema 仍按原来的音量设置工作')
   } finally {
     run.stop()
   }
@@ -1047,7 +1104,7 @@ test('dragging a slider changes only the local readout; releasing writes it in m
   try {
     let view = await open(run)
     let slider = view.field('activityHoldMs')
-    assert.equal(slider.props.value, 30, '默认 30 秒')
+    assert.equal(slider.props.value, 6, '默认 6 秒')
 
     slider.props.onInput({ target: { value: '45' } })
     view = render(run)
@@ -1135,7 +1192,7 @@ test('a missing settings service disables the controls with a notice instead of 
   try {
     const view = await open(run)
     assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
-    assert.equal(view.switches.length, 8, '控件仍然渲染，只是禁用')
+    assert.equal(view.switches.length, 10, '控件仍然渲染，只是禁用')
     for (const control of view.switches) assert.equal(control.props.disabled, true)
     for (const field of ['activityHoldMs', 'volume']) {
       assert.equal(view.field(field).props.disabled, true)
@@ -1273,7 +1330,7 @@ test('without connector support the connector section disables and explains why'
   const run = start()
   try {
     const zh = await open(run)
-    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'dnd', 'developer'])
     assert.match(zh.text, /连接器/)
     assert.match(zh.text, /飞书提醒/)
     assert.match(zh.text, /通过已授权的飞书连接器再发一份提醒/)

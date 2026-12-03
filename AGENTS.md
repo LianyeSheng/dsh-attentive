@@ -54,3 +54,12 @@ Re-record a pair with `python3 .agents/se/scripts/docs/verify_translation_pairin
 
 **Dispatch with disjoint scopes.** The lead keeps planning, integration, the final diff and acceptance; a subagent report is evidence to verify, and completion is verification, independent review and delivery.
 <!-- se-tools:end component=process -->
+
+<!-- repo-specific:release -->
+## Release synchronization
+
+**A merge is not delivery until npm has the package.** This repository's release sequence is fixed: open the pull request, merge it formally, then publish the merged version to npm in the same piece of work. Never publish from an unmerged branch or a working tree.
+
+**Publish exactly what was merged.** Run `pnpm publish` from the merged `main` commit; `prepublishOnly` rebuilds `dist/`. The version in `package.json` must not already exist on the registry — bump it in the pull request when needed — and after publishing, verify that the registry reports that version (`npm view dsh-attentive@<version> version`) before calling the release done. If publishing fails, report the blocker; the merge alone is not delivery.
+
+**Authorization stays separate.** Push, merge and publish each need their own explicit human approval; this rule fixes their order, it does not grant any of them.

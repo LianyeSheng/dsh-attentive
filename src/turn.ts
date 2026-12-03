@@ -9,8 +9,8 @@
  * most delicate behaviour:
  *
  * delegated member → lead silence → a decision the block already spoke → the
- * queued message → already announced → silent outcome → too short → waiting on
- * workers → the automatic notice.
+ * queued message → already announced → silent outcome → waiting on workers →
+ * the automatic notice.
  *
  * Approvals and structured questions share the per-Session label and the
  * presence gate, so their popups are built here too; they are notifications
@@ -41,8 +41,6 @@ export interface TurnState {
   label: string
   /** Last assistant text of the current turn; the body of the automatic notice. */
   detail: string
-  /** When the current turn started, or 0 before the first `turn/start`. */
-  startedAt: number
 }
 
 /**
@@ -67,12 +65,28 @@ export interface PendingDecision {
   seq?: number
 }
 
+/**
+ * What one queued decision replaced, so the tool can tell the lead.
+ *
+ * The counter is per Session per turn and resets at `turn/start` and
+ * `turn/end`; `previous` is present only while the earlier decision was still
+ * waiting to be sent (an approval or question takes it out of the queue).
+ */
+export interface PendingWrite {
+  /** 1-based index of this call within the current turn. */
+  call: number
+  /** The decision this write replaced, when it was still queued. */
+  previous?: PendingDecision
+}
+
 /** What the tool needs from the queue, and what the prompt reminder reads. */
 export interface TurnQueue {
   /** Queue one decision for the Session of `agentId`, replacing an older one. */
-  setPending(agentId: string | number, decision: PendingDecision): void
+  setPending(agentId: string | number, decision: PendingDecision): PendingWrite
   /** Whether this turn already has a decision, so the reminder can stop. */
   hasPending(sessionId: string | number): boolean
+  /** How many assistant responses this turn has completed (0 on its first request). */
+  stepsInTurn(sessionId: string | number): number
   /** Take this Session's decision, if any, and forget it. */
   takePending(sessionId: string | number): PendingDecision | undefined
   /** Whether a blocking request already announced this turn to the user. */
@@ -107,8 +121,8 @@ export interface TurnDeps {
   ctx: PluginContext
   /**
    * Live option source. Every decision entry point takes one snapshot before
-   * doing anything, so the volatile outcome toggles, the turn-length floor and
-   * the language are the values in effect at that moment.
+   * doing anything, so the volatile outcome toggles and the language are the
+   * values in effect at that moment.
    */
   options: OptionSource
   record: Recorder
@@ -132,6 +146,10 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
   const turns = new Map<Session, TurnState>()
   /** One queued decision per Session, consumed at `turn/end`. */
   const pending = new Map<string, PendingDecision>()
+  /** How many `notify` calls this Session has made in the current turn. */
+  const calls = new Map<string, number>()
+  /** Assistant responses this Session has completed in the current turn. */
+  const steps = new Map<string, number>()
   /** Write order of queued decisions, so a newer one is distinguishable from an older one. */
   let writeSeq = 0
   /**
@@ -143,7 +161,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
   const stateFor = (session: Session): TurnState => {
     let state = turns.get(session)
     if (state === undefined) {
-      state = { label: '', detail: '', startedAt: 0 }
+      state = { label: '', detail: '' }
       turns.set(session, state)
     }
     return state
@@ -237,11 +255,13 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     const active = options.current()
     const { locale } = resolveLanguage(ctx, active)
     const text = notificationText(locale)
-    const elapsedMs = state.startedAt === 0 ? Infinity : Date.now() - state.startedAt
-    const snapshot = { label: sessionTitleOf(session, state, active), detail: state.detail, elapsedMs }
+    const snapshot = { label: sessionTitleOf(session, state, active), detail: state.detail }
     const outcome = reason?.kind
     const key = String(session.id)
     const queued = takePending(key)
+    // The counters belong to this turn only, like the queue and the mark.
+    calls.delete(key)
+    steps.delete(key)
     // The mark belongs to this turn only: a blocking request made it, and both a
     // new turn and this turn end must clear it.
     const announced = announcedAt.get(key)
@@ -250,8 +270,13 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     // announce itself, so it always falls back; the lead's choice only silences
     // a normal finish.
     const autoOutcome = outcome === 'error' || outcome === 'blocked' || outcome === 'max-tokens'
+    // Only the three outcomes the settings name may break through
+    // do-not-disturb; a truncation or an abort stays silent while the system is
+    // quiet.
+    const dndException: 'completed' | 'blocked' | 'error' | undefined = outcome === 'completed'
+      ? 'completed'
+      : outcome === 'blocked' ? 'blocked' : outcome === 'error' ? 'error' : undefined
     state.detail = ''
-    state.startedAt = 0
     // The turn's own default, computed once: a slot the lead left out falls
     // back to it, and it carries the outcome's icon and cue.
     const plan = planNotification(reason, snapshot, active, text)
@@ -270,7 +295,8 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       return
     }
     // A failed or blocked turn speaks even when the lead queued silence: the
-    // user has to hear about it.
+    // user has to hear about it, unless Do Not Disturb holds it back and the
+    // matching exception switch is off.
     if (queued !== undefined && !skippedByLead) {
       // The lead wrote what this turn should say; presence still decides whether
       // the user needs to hear it, and a failure is never silenced. A slot the
@@ -281,6 +307,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       notify(session, composeNotification(plan, queued, cue), {
         withSound: queued.withSound,
         ignorePresence: autoOutcome,
+        dndException,
       })
       return
     }
@@ -295,14 +322,13 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     // the user is watching. Only the fallback is gated by the outcome toggles;
     // a queued message is the lead's explicit choice.
     if (plan === null) return
-    if (!autoOutcome && elapsedMs < active.minTurnMs) return
     // The lead ended a waiting turn: its workers are still running, so this is
     // not a result the user needs to be told about.
     if (!autoOutcome && active.suppressWhileChildrenRun && waitingOnChildren(session)) {
       record('fallback-skipped', { reason: 'children-running', session: key, outcome })
       return
     }
-    notify(session, composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })
+    notify(session, composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })
   }
 
   /**
@@ -324,11 +350,13 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
         if (oneLine(text) !== '') state.detail = text
+        steps.set(String(session.id), (steps.get(String(session.id)) ?? 0) + 1)
         break
       }
       case 'turn/start': {
-        state.startedAt = Date.now()
         pending.delete(String(session.id))
+        calls.delete(String(session.id))
+        steps.delete(String(session.id))
         announcedAt.delete(String(session.id))
         break
       }
@@ -395,7 +423,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
         title: slot(lead?.title, defaultTitle),
         body: slot(lead?.body, defaultBody),
         sound: 'attention',
-      })
+      }, { dndException: 'blocked' })
       if (session !== undefined) markAnnounced(session.id)
     } catch {
       // Observing must never break the approval waterfall.
@@ -430,7 +458,7 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
         title: slot(lead?.title, defaultTitle),
         body: slot(lead?.body, defaultBody),
         sound: 'attention',
-      })
+      }, { dndException: 'blocked' })
       if (session !== undefined) markAnnounced(session.id)
     } catch {
       // Observing must never break the question waterfall.
@@ -446,24 +474,36 @@ export function createTurnTracker(deps: TurnDeps): TurnTracker {
     forget(session: Session): void {
       turns.delete(session)
       pending.delete(String(session.id))
+      calls.delete(String(session.id))
+      steps.delete(String(session.id))
       announcedAt.delete(String(session.id))
     },
     clear(): void {
       turns.clear()
       pending.clear()
+      calls.clear()
+      steps.clear()
       announcedAt.clear()
     },
     hasPending(sessionId: string | number): boolean {
       return pending.has(String(sessionId))
     },
+    stepsInTurn(sessionId: string | number): number {
+      return steps.get(String(sessionId)) ?? 0
+    },
     wasAnnounced(sessionId: string | number): boolean {
       return announcedAt.has(String(sessionId))
     },
     takePending,
-    setPending(agentId: string | number, decision: PendingDecision): void {
+    setPending(agentId: string | number, decision: PendingDecision): PendingWrite {
+      const key = String(agentId)
+      const previous = pending.get(key)
       writeSeq += 1
       // The queue stamps the write order; a caller cannot fake a newer decision.
-      pending.set(String(agentId), { ...decision, seq: writeSeq })
+      pending.set(key, { ...decision, seq: writeSeq })
+      const call = (calls.get(key) ?? 0) + 1
+      calls.set(key, call)
+      return { call, previous }
     },
   }
 }

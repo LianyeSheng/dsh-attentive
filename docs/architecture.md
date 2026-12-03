@@ -61,7 +61,7 @@ sequenceDiagram
   participant F as 飞书连接器 / lark-cli
 
   D->>P: session/event: turn/start
-  P->>P: startedAt = now，清空 pending 与 announcedAt
+  P->>P: 清空 pending 与 announcedAt
   B->>D: 每秒 mark(acknowledge, throughTurn)
   D-->>P: sessionStatus.follow(): changed 帧
   P->>P: lastSeen[sessionId] = now
@@ -91,19 +91,18 @@ The sequence diagram omits two details, which `docs/modules.md` covers: a `user/
 The order below comes from the `endTurn` implementation in `src/turn.ts` (the file-header comment is only an overview, not a step-by-step order):
 
 1. **Event entry**: `handleEvent` first checks `activation.enabled`; when `leadOnly` is true and `session.header.origin === 'subagent'` it returns immediately. Both are snapshotted at activation, not volatile.
-2. **Take one settings snapshot**: `active = options.current()`, decide the language with `resolveLanguage(ctx, active)`, resolve that language's copy with `notificationText(locale)`, compute `elapsedMs` (`Infinity` when there is no `turn/start`), and assemble `{label, detail, elapsedMs}`.
-3. **Take the queue and the mark**: `queued = takePending(session.id)` (taking removes it), `announced = announcedAt.get(id)` and delete it immediately, because the mark belongs only to this turn; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail` and `state.startedAt`.
+2. **Take one settings snapshot**: `active = options.current()`, decide the language with `resolveLanguage(ctx, active)`, resolve that language's copy with `notificationText(locale)`, and assemble `{label, detail}`.
+3. **Take the queue and the mark**: `queued = takePending(session.id)` (taking removes it), `announced = announcedAt.get(id)` and delete it immediately, because the mark belongs only to this turn; compute `autoOutcome = error | blocked | max-tokens`; clear `state.detail`.
 4. **Compute the default notification**: `plan = planNotification(...)`. It is `null` when the result switches (`notifyOnCompleted/Error/Attention/Aborted`) are not satisfied; `completed/error/blocked/max-tokens/aborted` each carry a title, a body, and a cue.
 5. **The lead explicitly asked for silence**: `queued.skip && !autoOutcome` → record `fallback-skipped / queued-skip` and return. Failure, blocked, and max-tokens are not affected by `skip`.
 6. **Already spoken by an approval or question**: `!autoOutcome && queued && announced && (queued.seq ?? 0) <= announced` → record `fallback-skipped / announced` and return. The comparison is on the write sequence: only a newly written decision newer than the mark continues.
-7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome`. Slots the lead did not write are filled in by `composeNotification` with defaults.
+7. **Deliver the lead's message**: `queued && !queued.skip` → record `queued-send`, cue takes `autoOutcome ? plan?.sound ?? levelCue : levelCue`, and `notify(...)` returns with `ignorePresence: autoOutcome` and `dndException` (`completed`, `blocked` or `error` for those outcomes). Slots the lead did not write are filled in by `composeNotification` with defaults.
 8. **This turn already reminded**: `announced && !autoOutcome` → record `announced` and return. This covers the case where there is no new queue.
 9. **The result itself is silent**: `plan === null` → return. The automatic copy is still governed by the result switches.
-10. **A turn that is too short**: `!autoOutcome && elapsedMs < active.minTurnMs` → return. `minTurnMs` does not block failure/blocked/max-tokens, nor queued messages (step 7 has already returned).
-11. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
-12. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome })`.
+10. **The lead is only waiting on workers**: `!autoOutcome && suppressWhileChildrenRun && waitingOnChildren(session)` → record `children-running` and return.
+11. **Fallback delivery**: `notify(composeNotification(plan, {}, plan.sound), { ignorePresence: autoOutcome, dndException })`.
 
-Only after step 12 does control enter `delivery.notify`: the presence gate lives in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence`, and only failure-type outcomes do.
+Only after step 11 does control enter `delivery.notify`: the presence gate and the Do Not Disturb gate live in `delivery`, not in `turn`; approvals/questions do not pass `ignorePresence` but do pass `dndException: 'blocked'`, and only failure-type outcomes pass `ignorePresence`.
 
 ## 5. Approvals and questions: how plan A differs
 
@@ -116,7 +115,7 @@ They differ from an ordinary turn in only four points:
 1. **Timing**: pop immediately, without waiting for `turn/end`, because this is exactly the moment when the user has to act.
 2. **The queue is consumed**: `takePending` takes away the messages already queued in this turn and overwrites the approval/question default copy slot by slot with the lead's title/body; `skip: true` is discarded here (`lead === undefined`), because blocking itself cannot be suppressed by “no reminder needed this turn”.
 3. **Fixed attention**: the icon and the sound are fixed to `attention`, ignoring the `level` the lead chose.
-4. **Marking**: `markAnnounced(session.id)` records the current `writeSeq`. Steps 6 and 8 of `turn/end` use it to skip the automatic fallback; only “a new decision written after the mark” (`seq > announced`) or failure/blocked/max-tokens keeps it talking.
+4. **Marking**: `markAnnounced(session.id)` records the current `writeSeq`. Steps 6 and 8 of `turn/end` use it to skip the automatic fallback; only “a new decision written after the mark” (`seq > announced`) or failure/blocked/max-tokens keeps it talking, and Do Not Disturb can still suppress the result unless the matching exception switch is on.
 
 With `notifyOnAttention: false` an approval/question neither pops nor consumes the queue; the queue is left to `turn/end`. presence still applies: while the user is looking at the page the approval is silent too, and it pops only after the heartbeat expires. Note that in the implementation `markAnnounced` runs unconditionally after `notify`, even when this popup was silenced by presence; a silenced approval therefore still stops this turn's automatic fallback from popping.
 
@@ -124,14 +123,14 @@ With `notifyOnAttention: false` an approval/question neither pops nor consumes t
 
 | Path | Fields covered | When it takes effect | Where it is written |
 | --- | --- | --- | --- |
-| Plugin row `config` | All 37 items | The 23 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
-| volatile fields | 14 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
-| Detail-page panel | Only the 14 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
+| Plugin row `config` | All 39 items | The 23 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
+| volatile fields | 16 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
+| Detail-page panel | Only the 16 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
 
 - **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, `player`, `dndCommand`, the icon/sound/title/length/logging, and the like are all fixed at activation.
 - The reference shape of **path 2** is `{ get(): T }`; `resolveOptions` dereferences it, and `createOptionSource().current()` reruns the whole table on every decision. The client side gets a reference with `get`/`getSnapshot`/`subscribe`.
 - **Path 3** can write only volatile fields: the panel's `describe()` finds this plugin's namespace and uses the returned `revision` for optimistic concurrency control, retrying once on a conflict; when the profile has no settings service mounted the panel is disabled, but the heartbeat keeps running.
-- **Note that “volatile” does not mean every code path reads it live**: `volume`, `respectDnd`, `presenceWindowMs`, the result switches, `minTurnMs`, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` has one more exception: the transcript receipt of the `notify` tool uses the snapshot taken at apply, see `docs/modules.md`.
+- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `volume`, `dndNotifyCompleted`, `dndNotifyBlocked`, `dndNotifyError`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` affects popups and panel copy only; the agent-facing `notify` receipt is English-only.
 
 ## 7. The presence path and the division of labor with `activityHoldMs`
 
@@ -145,22 +144,22 @@ The division of labor between the two:
 
 | Setting | On which side | The question it answers | Default |
 | --- | --- | --- | --- |
-| `activityHoldMs` | Browser only | After the last interaction, whether the page is still willing to keep reporting “watching” | 30000 ms |
+| `activityHoldMs` | Browser only | After the last interaction, whether the page is still willing to keep reporting “watching” | 6000 ms |
 | `presenceWindowMs` | Host | How fresh the latest heartbeat must be to count as “watching” | 1500 ms |
 
-So when “the page is open but the user is only reading and has not touched the mouse for 30 seconds”, the client stops reporting after the 30th second, and the Host waits another `presenceWindowMs` (1.5 seconds) before judging the user away; to extend “reading still counts as watching”, raise `activityHoldMs` rather than setting `presenceWindowMs` far above the heartbeat interval. Conversely, switching away from or hiding the page stops the beat immediately, and the Host grants at most one more window.
+So when “the page is open but the user is only reading and has not touched the mouse for 6 seconds”, the client stops reporting after the 6th second, and the Host waits another `presenceWindowMs` (1.5 seconds) before judging the user away; to extend “reading still counts as watching”, raise `activityHoldMs` rather than setting `presenceWindowMs` far above the heartbeat interval. Conversely, switching away from or hiding the page stops the beat immediately, and the Host grants at most one more window.
 
 ## 8. Key design trade-offs
 
 **Why the Host spawns itself instead of going through browser notifications.** The notification has to be delivered while the user is not looking at the page: the page may be closed, on another workspace, or this profile may have no Web client at all. The Host calls the system command directly, which naturally covers these cases and does not depend on browser notification permission; the cost is that each platform has to maintain a set of commands and fallback logic (see `docs/platform.md`).
 
-**Why the client half is a single file.** DSH's browser module loader loads one static script per package: `window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`, and the factory does `require('react')` from the module table. `src/client.ts` therefore cannot have runtime import/export or JSX, and components are built with `React.createElement`. A type-only import of the shared types is erased at compile time; the build script injects only the generic `localizeText`/`resolveLocale` runtime and strips the module marker, so the panel copy stays in `client.ts` while `dist/client.js` remains a classic script. `tsconfig.client.json` compiles it separately, and `dist/client.js` is the publishable artifact itself, needing no extra bundler or runtime dependency.
+**Why the client half ships as one file.** DSH's browser module loader loads one static script per package: `window.__ModuleLoader__.load({ id: 'dsh-attentive', factory })`, and the factory does `require('react')` from the module table. The source is split into `src/client/core/*` (stores and helpers) and `src/client/ui/*` (copy and components); `tsconfig.client.json` type-checks them as ESM, and `scripts/build-client-bundle.mjs` concatenates the compiled modules, strips their ESM markers, injects the generic `localizeText`/`resolveLocale` runtime, and writes the single `dist/client.js`. The final file has no runtime import/export or JSX, and components are built with `React.createElement`; there is no bundler or runtime dependency.
 
 **Why `dist/` is not checked in.** It is only a build artifact, and committing it brings merge conflicts and the illusion that “source and artifact are out of sync”; `prepack`/`prepublishOnly` rebuild before publishing, and the npm package ships `dist/`. A profile installed by symlink from the repository must run `pnpm run build` first, or `dist/index.js` cannot be found.
 
 **Why it is sent only at the end of a turn.** Only when the turn ends are the final result and the last assistant text available, so the `notify` tool queues the message instead of popping immediately: it does not interrupt the model's work, nor grab attention while the user is still looking at the page; each turn has only one automatic fallback, and the queue holds only one decision (a later write overwrites an earlier one). Approvals/questions are the only mid-turn exception, because then the user has to act; they consume the queue and set the mark, avoiding a repeat at the end of the turn.
 
-**Why notification copy lives in code rather than locale files.** The Host and browser halves run in different processes with no shared locale runtime; `locale/*.json` only supplies the titles/descriptions that the DSH plugin list displays, so each module that writes text owns its bilingual table: `notify.ts` for notification copy and `client.ts` for the page. `src/i18n.types.d.ts` only defines the vocabulary (`Locale`, `Localized`, `LocalizedText`); `src/i18n.ts` only resolves a table to one language (`localizeText`) and decides the locale. The page cannot import the Host module, so `scripts/build-client-copy.mjs` copies the generic resolver into `dist/client.js`; the panel's own `UI_TEXT` compiles with it. Only user-visible text is bilingual; config-schema descriptions, the tool description and parameters, the guidance prompt and internal error logs stay English for developers and the model.
+**Why notification copy lives in code rather than locale files.** The Host and browser halves run in different processes with no shared locale runtime; `locale/*.json` only supplies the titles/descriptions that the DSH plugin list displays, so each module that writes text owns its bilingual table: `notify.ts` for notification copy and `src/client/ui/copy.ts` for the page. `src/i18n.types.d.ts` only defines the vocabulary (`Locale`, `Localized`, `LocalizedText`); `src/i18n.ts` only resolves a table to one language (`localizeText`) and decides the locale. The page cannot import the Host module, so `scripts/build-client-bundle.mjs` concatenates the split client modules and injects the generic resolver into `dist/client.js`; the panel's own `UI_TEXT` compiles with the client modules. Only user-visible text is bilingual; config-schema descriptions, the tool description and parameters, the guidance prompt and internal error logs stay English for developers and the model.
 
 ## 9. The connector channel (Feishu)
 

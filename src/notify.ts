@@ -46,10 +46,6 @@ export interface NotificationText {
   approvalFallback: string
   /** Body for an approval request: the tool it wants to run and why. */
   approval: (parts: { tool: string; reason: string }) => string
-  /** Tool result: a message was queued for the end of the turn. */
-  queued: (parts: { level: string; sound: boolean }) => string
-  /** Tool result: silence was queued for the end of the turn. */
-  silent: () => string
 }
 
 /** The notification copy in both languages. */
@@ -65,14 +61,6 @@ export const NOTIFICATION_TEXT: LocalizedNotificationText = {
   approval: {
     zh: ({ tool, reason }) => [tool === '' ? '' : `工具：${tool}`, reason].filter((part) => part !== '').join('；'),
     en: ({ tool, reason }) => [tool, reason].filter((part) => part !== '').join(' — '),
-  },
-  queued: {
-    zh: ({ level, sound }) => `已排队：回合结束时发送（${level}${sound ? '，带音效' : '，静音'}）`,
-    en: ({ level, sound }) => `Queued: sent when the turn ends (${level}${sound ? ', with sound' : ', silent'})`,
-  },
-  silent: {
-    zh: () => '已排队：本回合结束时保持静默',
-    en: () => 'Queued: stay silent when this turn ends',
   },
 }
 
@@ -92,8 +80,6 @@ export interface TurnSnapshot {
   label: string
   /** Last assistant text of the turn. */
   detail: string
-  /** How long the turn ran; carried for callers, unused by the plan. */
-  elapsedMs?: number
 }
 
 /** The outcome's own notification, before the lead's override. */
@@ -127,7 +113,7 @@ export interface NotificationSlots {
  * set; the `notify` tool then overrides either slot per call.
  *
  * @param reason - the turn's `reason` field from its `turn/end` event.
- * @param snapshot - what the turn produced: `{ label, detail, elapsedMs }`.
+ * @param snapshot - what the turn produced: `{ label, detail }`.
  * @param options - resolved options.
  * @param text - the plugin's copy, already picked for the active language.
  * @returns `{ title, body, sound }`, or `null` when this outcome stays silent.
