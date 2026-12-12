@@ -74,7 +74,7 @@ The leading `/` is what GitHub requires to resolve from the repository root. Wit
 
 `python3 .agents/se/scripts/decisions/verify_links.py` scans the whole repository and fails on an unresolved reference.
 
-**Scan scope**: every text file in the repository, not only `notes/`. Markdown, code comments and script comments wherever they sit are in scope.
+**Scan scope**: every text file in the repository, not only `notes/`. Markdown, code comments and script comments wherever they sit are in scope. A nested checkout — a directory carrying its own `.git` entry, such as a linked worktree — is a separate repository and is outside this scan.
 
 ### L4 The referenced file changed in this change → hint (does not block)
 
