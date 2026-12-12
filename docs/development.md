@@ -15,7 +15,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
 | `pnpm test` | Runs `build` first, then `node --test "test/*.test.js"`; currently **all 228 pass** |
 | `node --test "test/*.test.js"` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
-| `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
+| `pnpm run sounds` / `pnpm run icons -- --source <icon.png>` | Regenerates the shipped sounds, or recolors a source icon into the three outcome icons; the icon source is not part of this package |
 | `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |
 
 `test/platform.test.js` uses direct imports of `src/platform/**/*.ts` and relies on Node's type stripping; before Node 22.18 this needs an explicit `--experimental-strip-types`, while Node 22.18 and newer enable it by default.

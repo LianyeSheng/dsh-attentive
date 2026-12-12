@@ -15,7 +15,7 @@
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
 | `pnpm test` | 先 `build`，再 `node --test "test/*.test.js"`；当前 **228 项全过** |
 | `node --test "test/*.test.js"` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
-| `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
+| `pnpm run sounds` / `pnpm run icons -- --source <icon.png>` | 重新生成随包音效，或把源图标重新着色成三个 outcome 图标；源图标不随包提供 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
 
 `test/platform.test.js` 直接 import `src/platform/**/*.ts`，依赖 Node 的类型剥离；Node 22.18 之前需要显式 `--experimental-strip-types`，Node 22.18 起默认开启。

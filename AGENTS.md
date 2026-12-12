@@ -74,4 +74,4 @@ Re-record a pair with `python3 .agents/se/scripts/docs/verify_translation_pairin
 <!-- repo-specific:test-language -->
 ## Test language
 
-**Tests are written in English.** Test names, assertion messages, comments and fixture data use English. Chinese strings are kept only in tests that verify the plugin's Chinese copy or Chinese locale resolution; a generic test must not use a Chinese fixture just to exercise text handling.
+Tests follow [the general code style contract](/.agents/se/contracts/general-code-style.md): code, test names, comments and fixtures are English, and fixtures use neutral placeholders rather than values from one machine. Chinese strings stay only as localized test data for the zh copy and locale-resolution tests.

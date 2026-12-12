@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 
 import { activate } from '../dist/index.js'
 import { resolveIcons } from '../dist/platform/linux/icons.js'
+import { cleanupScratch, scratch } from './support/scratch.js'
+
+after(cleanupScratch)
 
 /**
  * Run `apply` against a stub context that records listeners, then drive the
@@ -29,7 +31,7 @@ function harness(
   config,
   { agents = [], sessionStatus, sessionTitle, settings, clientModules, connector, backend, cueSounds, claiming } = {},
 ) {
-  const log = join(mkdtempSync(join(tmpdir(), 'dsh-attentive-apply-')), 'debug.log')
+  const log = join(scratch('dsh-attentive-apply-'), 'debug.log')
   // How the popup is delivered is decided per test: the default is the
   // in-memory fake, so no activation ever builds this machine's real backend.
   const desktop = backend ?? fakeBackend()
@@ -1135,7 +1137,7 @@ test('watchPresence false notifies even with a fresh heartbeat', async () => {
 })
 
 test('the headline names the Session so parallel runs are distinguishable', async () => {
-  const app = harness({}, { sessionTitle: { get: () => ({ title: 'Fix the notify plugin for dotfiles' }) } })
+  const app = harness({}, { sessionTitle: { get: () => ({ title: 'Fix the notify plugin' }) } })
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Help me update the plugin' }] } })
   app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'All done' }] } } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 31, reason: { kind: 'completed' } } })
@@ -1143,7 +1145,7 @@ test('the headline names the Session so parallel runs are distinguishable', asyn
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
-  assert.equal(sent.title, 'Fix the notify plugin for dotfiles', 'the Session title is the headline')
+  assert.equal(sent.title, 'Fix the notify plugin', 'the Session title is the headline')
   assert.equal(sent.body, 'All done')
 })
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 
 import {
   Config,
@@ -24,6 +24,9 @@ import {
   truncate,
 } from '../dist/index.js'
 import { installNotificationSounds } from '../dist/platform/darwin/sounds.js'
+import { cleanupScratch, scratch } from './support/scratch.js'
+
+after(cleanupScratch)
 
 /** The plugin's copy in the two languages, as a caller writes from it. */
 const zh = notificationText('zh')
@@ -116,12 +119,12 @@ test('a completed turn carries the last reply and the session label', () => {
   const options = resolveOptions({})
   const plan = planNotification(
     { kind: 'completed' },
-    { label: 'Sync dotfiles to the other machine', detail: 'Installed; restart to apply.' },
+    { label: 'Sync config files to the other machine', detail: 'Installed; restart to apply.' },
     options,
     en,
   )
   assert.deepEqual(plan, {
-    title: 'Sync dotfiles to the other machine',
+    title: 'Sync config files to the other machine',
     body: 'Installed; restart to apply.',
     sound: 'completed',
   })
@@ -214,7 +217,7 @@ test('a cue file becomes the freedesktop sound-file hint', () => {
 })
 
 test('a theme name resolves to the largest installed PNG', () => {
-  const dataHome = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dataHome = scratch('dsh-attentive-')
   for (const size of ['48x48', '256x256', '16x16']) {
     mkdirSync(join(dataHome, 'icons', 'hicolor', size, 'apps'), { recursive: true })
     writeFileSync(join(dataHome, 'icons', 'hicolor', size, 'apps', 'dsh-harness.png'), '')
@@ -227,7 +230,7 @@ test('a theme name resolves to the largest installed PNG', () => {
 })
 
 test('an absolute or package-relative path is used only when it exists', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dir = scratch('dsh-attentive-')
   mkdirSync(join(dir, 'icons'))
   writeFileSync(join(dir, 'icons', 'ok.png'), '')
   const file = join(dir, 'icon.png')
@@ -240,7 +243,7 @@ test('an absolute or package-relative path is used only when it exists', () => {
 })
 
 test('a sound resolves against the package directory or an absolute path', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dir = scratch('dsh-attentive-')
   mkdirSync(join(dir, 'sounds'))
   writeFileSync(join(dir, 'sounds', 'bounce.ogg'), '')
   assert.equal(resolveSound('sounds/bounce.ogg', dir), join(dir, 'sounds', 'bounce.ogg'))
@@ -251,7 +254,7 @@ test('a sound resolves against the package directory or an absolute path', () =>
 })
 
 test('installNotificationSounds copies cues under stable per-outcome names', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-install-'))
+  const dir = scratch('dsh-attentive-install-')
   const source = join(dir, 'src')
   mkdirSync(source)
   const completed = join(source, 'bounce.wav')
@@ -269,7 +272,7 @@ test('installNotificationSounds copies cues under stable per-outcome names', () 
 })
 
 test('installNotificationSounds falls back to system sounds on failure', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-install-fail-'))
+  const dir = scratch('dsh-attentive-install-fail-')
   const wav = join(dir, 'ok.wav')
   const ogg = join(dir, 'bounce.ogg')
   const blocked = join(dir, 'blocked')
@@ -385,7 +388,7 @@ test('the connector options are defaulted and live too', () => {
 })
 
 test('each slot keeps its default unless the lead writes one', () => {
-  const planned = { title: 'The notify plugin for dotfiles', body: 'Done: all 47 tests pass', sound: 'completed' }
+  const planned = { title: 'The notify plugin', body: 'Done: all 47 tests pass', sound: 'completed' }
   assert.deepEqual(composeNotification(planned, {}, planned.sound), planned, 'no override: both defaults')
   assert.deepEqual(composeNotification(planned, { title: '', body: '' }, planned.sound), planned, 'empty strings mean default')
   assert.deepEqual(composeNotification(planned, { title: 'Index rebuilt' }, 'error'), {
@@ -394,7 +397,7 @@ test('each slot keeps its default unless the lead writes one', () => {
     sound: 'error',
   }, 'a title alone keeps the default body and takes the lead cue')
   assert.deepEqual(composeNotification(planned, { body: '4210 files total' }, 'success'), {
-    title: 'The notify plugin for dotfiles',
+    title: 'The notify plugin',
     body: '4210 files total',
     sound: 'success',
   }, 'a body alone keeps the Session title')

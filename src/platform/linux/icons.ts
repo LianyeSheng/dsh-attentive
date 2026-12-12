@@ -4,8 +4,8 @@
  *
  * A value containing a path separator is a file path: absolute as-is, `~/...`
  * expanded, anything else relative to the plugin package. A bare value is an
- * icon-theme name — `dsh-harness` is the name this dotfiles repo installs for
- * the DeepSeek Harness app icon. For a theme name the largest installed PNG
+ * icon-theme name — `dsh-harness` is a name a user may install for the DeepSeek
+ * Harness app icon. For a theme name the largest installed PNG
  * under `<data>/icons/hicolor` is preferred, because a notification daemon
  * renders an absolute file more reliably than it resolves a theme name; when no
  * such file exists the name is passed through unchanged.

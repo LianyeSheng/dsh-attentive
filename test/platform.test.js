@@ -95,9 +95,9 @@ function quietlyFailing(code = 1) {
 
 /** One notification the way the Host hands it to a backend. */
 const REQUEST = {
-  title: 'Sync dotfiles',
+  title: 'Sync config files',
   body: 'Done: all 73 checks passed.',
-  icon: '/tmp/icons/ok.png',
+  icon: '/path/to/icons/ok.png',
   appName: 'DeepSeek Harness',
   urgency: 'normal',
   timeoutMs: 8000,
@@ -137,17 +137,17 @@ test('appleScriptFor puts title and body in one display notification', () => {
   const script = appleScriptFor(REQUEST)
   assert.ok(script.startsWith('display notification "'))
   assert.ok(script.includes('Done: all 73 checks passed.'))
-  assert.ok(script.includes('with title "Sync dotfiles"'))
+  assert.ok(script.includes('with title "Sync config files"'))
   // The app name is the only free-text slot left; macOS owns the icon.
   assert.ok(script.includes('subtitle "DeepSeek Harness"'))
-  assert.ok(!script.includes('/tmp/icons/ok.png'), 'macOS notifications cannot carry an icon')
+  assert.ok(!script.includes('/path/to/icons/ok.png'), 'macOS notifications cannot carry an icon')
   assert.equal(script.split('\n').length, 1, 'the whole statement is one line')
 })
 
 test('appleScriptFor omits the subtitle when there is no app name', () => {
   const script = appleScriptFor({ ...REQUEST, appName: '' })
   assert.ok(!script.includes('subtitle'))
-  assert.ok(script.includes('with title "Sync dotfiles"'))
+  assert.ok(script.includes('with title "Sync config files"'))
 })
 
 test('appleScriptFor escapes quotes in both slots', () => {
@@ -193,7 +193,7 @@ test('toastScript carries the toast path, the balloon fallback and the app id', 
   assert.ok(script.includes('ShowBalloonTip(8000,'))
   assert.ok(script.includes('Start-Sleep -Milliseconds 8000'))
   assert.ok(script.includes('$balloon.Dispose()'))
-  assert.ok(script.includes('Sync dotfiles'), 'the title reaches both paths')
+  assert.ok(script.includes('Sync config files'), 'the title reaches both paths')
   assert.ok(script.includes('Done: all 73 checks passed.'), 'the body reaches both paths')
 })
 
@@ -252,7 +252,7 @@ test('darwin notify runs osascript -e with the display-notification script', asy
   const argv = recorded(osascript)
   assert.equal(argv[0], '-e')
   assert.ok(argv[1].startsWith('display notification "'))
-  assert.ok(argv[1].includes('with title "Sync dotfiles"'))
+  assert.ok(argv[1].includes('with title "Sync config files"'))
   assert.equal(argv.length, 2)
 })
 
@@ -351,7 +351,7 @@ test('win32 notify runs one -Command script with both delivery paths', async () 
   assert.equal(argv.length, 6)
   assert.ok(argv[5].includes('ToastNotificationManager'))
   assert.ok(argv[5].includes('System.Windows.Forms.NotifyIcon'))
-  assert.ok(argv[5].includes('Sync dotfiles'))
+  assert.ok(argv[5].includes('Sync config files'))
 })
 
 test('win32 notify reports a failing powershell', async () => {
@@ -413,8 +413,8 @@ test('linux notify spawns notify-send with the documented argv', async () => {
     backend.dispose()
   }
   assert.deepEqual(recorded(command), [
-    '-a', 'DeepSeek Harness', '-u', 'normal', '-t', '8000', '-i', '/tmp/icons/ok.png', '--',
-    'Sync dotfiles', 'Done: all 73 checks passed.',
+    '-a', 'DeepSeek Harness', '-u', 'normal', '-t', '8000', '-i', '/path/to/icons/ok.png', '--',
+    'Sync config files', 'Done: all 73 checks passed.',
   ])
 })
 

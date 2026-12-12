@@ -125,7 +125,7 @@ soundEnabled: false
 **调试 presence**
 
 ```yaml
-debugLog: /tmp/dsh-attentive.log
+debugLog: /path/to/dsh-attentive.log
 debugPresence: true
 ```
 

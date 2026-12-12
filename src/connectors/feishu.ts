@@ -209,7 +209,7 @@ export function resolveFeishuCli(env: Record<string, string | undefined> = proce
 /**
  * The executable inside a profile's installed `@larksuite/cli` package.
  *
- * A dotfiles checkout is symlinked into `profiles/<name>/node_modules`, so the
+ * A development checkout is symlinked into `profiles/<name>/node_modules`, so the
  * plugin's own module resolution stops at the checkout and never sees the
  * profile. Walking the profile directories directly covers that install style,
  * and the harness home itself is the last place before `PATH` because a shared

@@ -367,7 +367,7 @@ function feishuAccount(phase, { detail, status } = {}) {
       phase,
       status: status ?? { en: 'Connected' },
       detail: detail ?? {
-        en: 'Signed in as Lin Xiaoman. Ask the agent to use Feishu directly in a conversation.',
+        en: 'Signed in as Alice. Ask the agent to use Feishu directly in a conversation.',
       },
       buttons: [],
       notes: [],
@@ -1436,7 +1436,7 @@ test('the recipient input saves on blur or Enter and the placeholder names the s
     let view = await open(run)
     let input = view.field('feishuTarget')
     assert.equal(input.props.type, 'text')
-    assert.match(input.props.placeholder, /Empty = send to me \(Lin Xiaoman\)/)
+    assert.match(input.props.placeholder, /Empty = send to me \(Alice\)/)
 
     input.props.onChange({ target: { value: 'oc_123' } })
     view = render(run)
