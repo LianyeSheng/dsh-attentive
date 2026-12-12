@@ -17,9 +17,9 @@
 
 ## `config.ts`
 
-- **职责**：定义 35 项选项与默认值；把 loader row 的手写 `config` 容错解析成完整的 `Options`；解引用 volatile 字段；为每次决策提供最新快照；声明设置表单的 schema。
+- **职责**：定义 33 项选项与默认值；把 loader row 的手写 `config` 容错解析成完整的 `Options`；解引用 volatile 字段；为每次决策提供最新快照；声明设置表单的 schema。
 - **对外接口**：
-  - `interface Options`（35 个字段）、`const DEFAULTS: Options`。
+  - `interface Options`（33 个字段）、`const DEFAULTS: Options`。
   - `resolveOptions(config: unknown): Options`。
   - `interface OptionSource { current(): Options }`、`createOptionSource(config: unknown): OptionSource`。
   - `Config: unknown`（schemastery 对象；没有 DSH 安装时为 `undefined`）。
@@ -109,7 +109,7 @@
   - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/connector-sent/connector-skipped/connector-failed`。
   - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
 - **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
-- **被测在哪**：`test/plugin.test.js` 的发送/音效/presence/volume/disabled 用例（含全局声音开关），加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
+- **被测在哪**：`test/plugin.test.js` 的发送/音效/presence/静音/disabled 用例（含全局声音开关），加上飞书通道的 `stays off until switched on`、`also sends after the popup`、`switching feishuSend on applies to the next turn`、`configured receiver reaches connector`、`presence-silenced is not sent to Feishu`、`failed connector send leaves the popup untouched`、`unavailable connector is a skip`；`test/connector.test.js` 覆盖连接器本身。
 
 ## `presence.ts`
 
@@ -202,7 +202,7 @@
   - `resolveIcon` 对不含 `/` 的值当图标主题名：在 `$XDG_DATA_HOME` 或 `~/.local/share` 的 `icons/hicolor/<size>/apps/<name>.png` 中从大到小找；都找不到就原样返回主题名（让通知守护进程去解析）。
   - 图标集以完成图标兜底；`iconFor` 对未知 cue 返回完成图标；`cueFor` 对未知 cue 返回 `''`。
 - **失败模式**：文件缺失只会让该音效/图标失效，不影响弹窗；`readdirSync` 失败时把主题名原样交出去；配置为空格视为空。
-- **被测在哪**：`test/notify.test.js` 的路径/主题名/播放器/默认资产用例；`test/platform.test.js` 覆盖 `cueFormat` 与 `.wav` 选择。
+- **被测在哪**：`test/notify.test.js` 的路径/主题名/默认资产用例；`test/platform.test.js` 覆盖 `cueFormat` 与 `.wav` 选择。
 
 ## `text.ts`
 
@@ -269,7 +269,8 @@
 | `spawn-failed` | `error` | 同步 spawn 抛错 |
 | `sound-played` | `file`, `code`, `signal` | 音效命令成功 |
 | `sound-failed` | `file`, `error` | 音效命令失败或拒绝 |
-| `sound-spawn-failed` | `file`, `error` | 播放器 spawn 同步抛错 |
+| `sound-spawn-failed` | `file`, `error` | cue 播放器同步抛错（仅 Windows；macOS 没有播放器） |
+| `sound-unsupported` | `file` | 非自带 cue 的后端没有 `playCue`；目前没有这种实现 |
 | `sound-skipped` | `reason`（`busy`/`muted`）, `cue` | 上一首还在放，或用户关闭了全部 cue |
 | `presence-watching` | `session` | 用户正在看，通知被 presence 拦下 |
 | `connector-probe` | `connector`, `ready`, 可选 `reason` | 飞书账号探测的一次真实结果 |

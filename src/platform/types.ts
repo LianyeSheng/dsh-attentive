@@ -33,6 +33,11 @@ export interface NotificationRequest {
   withSound?: boolean
   /** Installed notification-sound name for a sound-carrying backend; empty is silent. */
   soundName?: string
+  /**
+   * Absolute cue file for a backend that hands the sound to the notification
+   * service; empty when this delivery is silent.
+   */
+  cueFile?: string
 }
 
 /** What one attempt did; the caller turns this into a debug-log row. */
@@ -54,16 +59,14 @@ export interface DeliveryResult {
 export interface BackendOptions {
   /** Linux only: the `notify-send` executable to run. */
   command?: string
-  /** Linux only: the audio player; empty auto-detects one on `PATH`. */
-  player?: string
 }
 
 /**
  * Which cue file format a backend can play.
  *
- * `any` means the player handles the shipped `.ogg` files; `wav` means the
- * platform's player only understands uncompressed audio, so the caller resolves
- * a `.wav` sibling when one exists.
+ * `any` means the consumer handles the shipped `.ogg` files; `wav` means it
+ * only understands uncompressed audio, so the caller resolves a `.wav`
+ * sibling when one exists.
  */
 export type CueFormat = 'any' | 'wav'
 
@@ -81,8 +84,12 @@ export interface DesktopBackend {
   readonly soundInNotification?: boolean
   /** Raise one popup; never throws. */
   notify(request: NotificationRequest, options: BackendOptions): Promise<DeliveryResult>
-  /** Play one cue file at a normalized volume; never throws. */
-  playCue(file: string, volume: number, options: BackendOptions): Promise<DeliveryResult>
+  /**
+   * Play one cue file; never throws. A backend that carries the cue inside
+   * its notification (`soundInNotification`) omits it, because the platform
+   * plays the sound at the volume it owns.
+   */
+  playCue?(file: string, options: BackendOptions): Promise<DeliveryResult>
   /** Kill every child this backend still owns; called when the plugin unloads. */
   dispose(): void
 }

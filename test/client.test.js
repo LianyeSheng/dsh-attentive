@@ -270,7 +270,6 @@ const SCHEMA_FIELDS = {
   activityHoldMs: { type: 'number', meta: { default: 6000, min: 3000, max: 600000 } },
   presenceWindowMs: { type: 'number', meta: { default: 1500 } },
   soundEnabled: { type: 'boolean', meta: { default: true } },
-  volume: { type: 'number', meta: { default: 0.85 } },
   notifyOnCompleted: { type: 'boolean', meta: { default: true } },
   notifyOnError: { type: 'boolean', meta: { default: true } },
   notifyOnAttention: { type: 'boolean', meta: { default: true } },
@@ -947,7 +946,7 @@ test('the controls cover every field in the settings, connectors, notifications 
       'language',
       'activityHoldMs',
       'presenceWindowMs',
-      'volume',
+      'soundEnabled',
       'feishuSend',
       'notifyOnCompleted',
       'notifyOnError',
@@ -962,7 +961,6 @@ test('the controls cover every field in the settings, connectors, notifications 
     for (const [field, range] of Object.entries({
       activityHoldMs: ['3', '600', '1'],
       presenceWindowMs: ['1', '10', '0.5'],
-      volume: ['0', '100', '1'],
     })) {
       const slider = view.field(field)
       assert.equal(slider.props.type, 'range', `${field} 是滑块`)
@@ -976,13 +974,12 @@ test('the controls cover every field in the settings, connectors, notifications 
     assert.match(textOf(view.choices()), /中文/)
     assert.match(textOf(view.choices()), /English/)
     assert.match(view.text, /6 秒/, '离开间隔的默认读数按秒显示')
-    assert.match(view.text, /85%/)
   } finally {
     run.stop()
   }
 })
 
-test('音量行的喇叭按钮直接开关声音，静音时滑块禁用', async () => {
+test('声音行的喇叭按钮直接开关声音', async () => {
   const run = start()
   try {
     let view = await open(run)
@@ -990,7 +987,6 @@ test('音量行的喇叭按钮直接开关声音，静音时滑块禁用', async
     assert.equal(sound.props.type, 'button', '声音开关是按钮，不是滑块')
     assert.equal(sound.props['aria-pressed'], true, '默认有声')
     assert.equal(sound.props.title, '静音', '有声时按钮的动作是静音')
-    assert.equal(view.field('volume').props.disabled, false)
 
     sound.props.onClick()
     await run.settle()
@@ -1001,13 +997,11 @@ test('音量行的喇叭按钮直接开关声音，静音时滑块禁用', async
     view = render(run)
     assert.equal(view.field('soundEnabled').props['aria-pressed'], false, '写入后乐观显示为静音')
     assert.equal(view.field('soundEnabled').props.title, '开启声音')
-    assert.equal(view.field('volume').props.disabled, true, '静音时音量滑块不可用')
 
     view.field('soundEnabled').props.onClick()
     await run.settle()
     view = render(run)
     assert.equal(view.field('soundEnabled').props['aria-pressed'], true)
-    assert.equal(view.field('volume').props.disabled, false, '恢复有声后滑块重新可用')
     assert.deepEqual(run.settings.calls.update[1], {
       ns: 'include:dsh-attentive',
       patch: { soundEnabled: true },
@@ -1018,7 +1012,7 @@ test('音量行的喇叭按钮直接开关声音，静音时滑块禁用', async
   }
 })
 
-test('旧 schema 没有声音字段时按钮禁用，音量滑块保持可用', async () => {
+test('旧 schema 没有声音字段时按钮禁用', async () => {
   const fields = { ...SCHEMA_FIELDS }
   delete fields.soundEnabled
   const run = start({ settings: createSettings({ fields }) })
@@ -1026,7 +1020,6 @@ test('旧 schema 没有声音字段时按钮禁用，音量滑块保持可用', 
     const view = await open(run)
     assert.equal(view.field('soundEnabled').props.disabled, true, '无法写入就不给按')
     assert.match(view.field('soundEnabled').props.title, /改不了/, '禁用时说明原因')
-    assert.equal(view.field('volume').props.disabled, false, '旧 schema 仍按原来的音量设置工作')
   } finally {
     run.stop()
   }
@@ -1183,7 +1176,7 @@ test('a missing settings service disables the controls with a notice instead of 
     assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
     assert.equal(view.switches.length, 7, '控件仍然渲染，只是禁用')
     for (const control of view.switches) assert.equal(control.props.disabled, true)
-    for (const field of ['activityHoldMs', 'volume']) {
+    for (const field of ['activityHoldMs']) {
       assert.equal(view.field(field).props.disabled, true)
     }
     assert.equal(view.field('language').props.style.opacity, 0.5)

@@ -34,13 +34,6 @@
     "icons/*.png",
     "sounds/*.ogg",
     "sounds/*.wav",
-    "src/macos/bin/dsh-attentive-notify",
-    "src/macos/helper/build.sh",
-    "src/macos/helper/main.swift",
-    "src/macos/helper/BundleIdentifierHook.h",
-    "src/macos/helper/BundleIdentifierHook.m",
-    "src/macos/helper/Info.plist",
-    "src/macos/NOTICE",
     "README.md",
     "tools/make-sound.py",
     "tools/make-icons.py"
@@ -67,8 +60,7 @@
     "prepack": "pnpm run build",
     "prepublishOnly": "pnpm run build",
     "sounds": "python3 tools/make-sound.py",
-    "icons": "python3 tools/make-icons.py",
-    "macos-helper": "bash src/macos/helper/build.sh"
+    "icons": "python3 tools/make-icons.py"
   },
   "keywords": [
     "dsh",

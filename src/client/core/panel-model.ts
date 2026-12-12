@@ -58,7 +58,7 @@ export interface Panel {
   typedOf(field: string): string | undefined
   /** Write the draft of a text row. */
   commitText(field: string): Promise<void>
-  /** The value a control shows, in stored units (`activityHoldMs` in ms, `volume` in 0..1). */
+  /** The value a control shows, in stored units (`activityHoldMs` in ms). */
   display(field: string): unknown
   /** The slider position in display units while dragging, if any. */
   dragOf(field: string): number | undefined
@@ -69,20 +69,18 @@ export interface Panel {
   dispose(): void
 }
 
-/** A slider's range in display units (seconds, or percent for the volume). */
+/** A slider's range in display units (seconds). */
 export interface SliderSpec {
   readonly field: string
-  readonly unit: 'seconds' | 'percent'
   readonly min: number
   readonly max: number
   readonly step: number
 }
 
-/** The three sliders, in the order the Settings section shows them. */
+/** The two sliders, in the order the Settings section shows them. */
 export const SLIDERS: readonly SliderSpec[] = [
-  { field: 'activityHoldMs', unit: 'seconds', min: 3, max: 600, step: 1 },
-  { field: 'presenceWindowMs', unit: 'seconds', min: 1, max: 10, step: 0.5 },
-  { field: 'volume', unit: 'percent', min: 0, max: 100, step: 1 },
+  { field: 'activityHoldMs', min: 3, max: 600, step: 1 },
+  { field: 'presenceWindowMs', min: 1, max: 10, step: 0.5 },
 ]
 
 /** What a field shows before the Host has said anything about it. */
@@ -91,7 +89,6 @@ export const FALLBACKS: Readonly<Record<string, unknown>> = {
   activityHoldMs: 6000,
   presenceWindowMs: 1500,
   soundEnabled: true,
-  volume: 0.85,
   notifyOnCompleted: true,
   notifyOnError: true,
   notifyOnAttention: true,
@@ -119,11 +116,11 @@ export const NOTIFICATION_FIELDS: readonly string[] = [
  * as 30 seconds rather than as a ceiling the profile does not hold.
  *
  * @param spec - the slider.
- * @param stored - the stored value (ms, or 0..1 for the volume).
+ * @param stored - the stored value in milliseconds.
  * @returns the display value.
  */
 export function uiFromStored(spec: SliderSpec, stored: number): number {
-  const value = spec.unit === 'percent' ? stored * 100 : stored / 1000
+  const value = stored / 1000
   return Math.max(spec.min, Math.round(value / spec.step) * spec.step)
 }
 
@@ -132,13 +129,11 @@ export function uiFromStored(spec: SliderSpec, stored: number): number {
  *
  * @param spec - the slider.
  * @param value - the display value.
- * @returns the stored value (whole ms, or 0..1 for the volume).
+ * @returns the stored value as whole milliseconds.
  */
 export function storedFromUi(spec: SliderSpec, value: number): number {
   const bounded = Number.isFinite(value) ? value : spec.min
-  return spec.unit === 'percent'
-    ? Math.max(0, bounded) / 100
-    : Math.round(Math.max(spec.min, bounded) * 1000)
+  return Math.round(Math.max(spec.min, bounded) * 1000)
 }
 
 /**

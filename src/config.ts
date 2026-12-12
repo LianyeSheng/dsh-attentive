@@ -68,9 +68,6 @@ try {
     suppressWhileChildrenRun: z.boolean().default(true)
       .description('Stay silent when the lead ends a turn only to wait for its delegated workers.')
       .volatile(),
-    volume: z.number().default(0.85)
-      .description('Cue volume, from 0 to 1; the platform clamps it.')
-      .volatile(),
     feishuSend: z.boolean().default(false)
       .description('Also send every reminder through the Feishu connector (needs a signed-in @deepseek-ai/dsh-feishu account).')
       .volatile(),
@@ -112,8 +109,6 @@ export interface Options {
   soundError: string
   /** Play reminder cue sounds; off silences every cue while popups still go out. */
   soundEnabled: boolean
-  volume: number
-  player: string
   /** Also send every delivered notification through the Feishu connector. */
   feishuSend: boolean
   /**
@@ -159,8 +154,6 @@ export const DEFAULTS: Options = {
   // Cue sound is on unless the user mutes it from the settings page; the popup
   // and the Feishu copy are unaffected either way.
   soundEnabled: true,
-  volume: 0.85,
-  player: '',
   // The connector is an extra copy of each notification, not a replacement: the
   // popup still goes out first and the two channels never wait on each other.
   feishuSend: false,

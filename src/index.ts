@@ -65,10 +65,10 @@ export {
   FEISHU_CONNECTOR, connectorText, createFeishuChannel, parseAuthStatus, resolveFeishuCli, sendArgs,
 } from './connectors/feishu.ts'
 export type { FeishuChannel, FeishuChannelDeps, FeishuProbe, RunHelper } from './connectors/feishu.ts'
-// The Linux reference implementation owns the argv/probe helpers every platform
-// shares; they stay exported from here because the README documents them.
+// The Linux reference implementation owns the argv builder; it stays exported
+// from here because the README documents it.
 export {
-  PLAYERS, notificationArgs, pickPlayer, playerArgs,
+  notificationArgs,
 } from './platform/linux.ts'
 
 /** Plugin name shown in Cordis diagnostics. */
@@ -155,13 +155,14 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
   // source re-reads them for every decision instead of capturing apply-time values.
   const source = createOptionSource(config)
   const packageDir = packageDirectory()
-  const backend = deps.backend ?? createBackend(process.platform, { packageDir })
+  const backend = deps.backend ?? createBackend(process.platform)
   // Icon and sound resolution are filesystem probes; do them once per activation.
   const icons = resolveIcons(options, packageDir)
   const cues = resolveCueFiles(options, packageDir, backend.cueFormat)
-  // The macOS helper plays a named sound from ~/Library/Sounds, so the shipped
-  // cues are installed once per activation; a backend without that capability
-  // keeps the separate player path and must not touch the sound library.
+  // macOS plays a notification's sound by name from ~/Library/Sounds, so the
+  // shipped cues are installed once per activation; the other backends hand the
+  // cue to the notification service or play it themselves and must not touch
+  // the sound library.
   const cueSounds = deps.cueSounds ?? (
     backend.id === 'darwin' && backend.soundInNotification === true
       ? installNotificationSounds(cues)

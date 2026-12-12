@@ -176,9 +176,7 @@ export function createControls(
           const sliderRow = (spec: SliderSpec, label: string, description: string, last: boolean): unknown => {
             const dragging = panel.dragOf(spec.field)
             const position = dragging ?? uiFromStored(spec, asNumber(panel.display(spec.field), 0))
-            const readout = spec.unit === 'percent'
-              ? format(text.percent, { amount: formatAmount(position) })
-              : format(text.seconds, { amount: formatAmount(position) })
+            const readout = format(text.seconds, { amount: formatAmount(position) })
             return row(spec.field, label, description, h('div', { style: STYLES.control },
               h(Slider, {
                 key: `slider:${spec.field}`,

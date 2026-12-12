@@ -107,14 +107,14 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | --- | --- | --- |
 | Settings | `language` | three-segment buttons `auto`/`zh`/`en` |
 | Settings | `activityHoldMs`, `presenceWindowMs` | two range sliders, showing seconds each |
-| Settings | `volume` | a percentage slider; the speaker button on its right toggles `soundEnabled`, and the slider is disabled while muted |
+| Settings | `soundEnabled` | a speaker-button row: it toggles whether the notification carries a cue; playback and volume belong to the notification service |
 | Connectors | `feishuSend`, `feishuTarget` | the Feishu reminder switch; the recipient input appears only when the switch is on and the connector is usable |
 | Notifications | `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `suppressWhileChildrenRun` | five switches, in array order |
 | Developer | `debugPresence` | switch; the live status line below renders only after it is on |
 
-- Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts back to the stored value by unit. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
-- The volume row's speaker button is a toggle (`aria-pressed` reflects `soundEnabled`): it writes `soundEnabled` directly, and while the field is false the slider is disabled so the level cannot move by accident. An older schema without the field leaves the button disabled and the slider in its previous, always-available state.
-- `uiFromStored` converts milliseconds to seconds (or 0..1 to a percentage), and `storedFromUi` converts back; the `presenceWindowMs` track defaults to 1–10 seconds, but the row widens its own `max` to the current value, so an existing 30 seconds is shown truthfully (see `docs/configuration.md` for the explanation of the schema upper bound).
+- Dragging a slider changes only the local `drag` snapshot and the reading follows; only the native `change` (release) calls `commit` and converts the seconds back to milliseconds. React's `onChange` for a range runs on the `input` stream and **must not** be used to write, or every pixel dragged sends one Remote write; so the native listener is attached through a ref.
+- The sound row's speaker button is a toggle (`aria-pressed` reflects `soundEnabled`): it writes `soundEnabled` directly. An older schema without the field leaves the button disabled. There is no volume control: the notification service owns playback and volume.
+- `uiFromStored` converts milliseconds to seconds, and `storedFromUi` converts back; the `presenceWindowMs` track defaults to 1–10 seconds, but the row widens its own `max` to the current value, so an existing 30 seconds is shown truthfully (see `docs/configuration.md` for the explanation of the schema upper bound).
 - A switch's `checked` is parsed leniently by `asChecked` (boolean, `'true'`/`'on'`/`'1'`, the number `1`); the selected value of the language segmented buttons comes from `panel.display('language')`.
 - A field is enabled when `status === 'ready' && writable && fields` contains that key; otherwise the control is `disabled`, and a switch additionally carries `title="这个 profile 里改不了这个字段"`. When a write fails, the row shows `没保存成功：<reason>` below it.
 - The debug indicator appears only when `debugPresence` is true: an eye icon + `正在看/没在看` + the seconds since the last interaction or the reason it is hidden + the report count. It reads the same presence snapshot as the heartbeat; what the Host receives is the `mark` under the same judgment, and with no main-view Session it only displays and does not report.
@@ -134,7 +134,7 @@ The panel's only write path is `ctx.remote.settings`:
 
 `panel.display(field)` has a fixed priority: `pending` → the browser config ref (`config[field].get()`, the latest value the Host pushed) → the `value` returned by `describe` → the schema default → the file's `FALLBACKS`. This explains why a change shows immediately without a reload: after a successful write the Host pushes the new value back through the config ref, and `display` reads the ref directly instead of waiting for the next `describe`.
 
-Only the 13 fields declared `.volatile()` in the Host's `Config` are writable; the `describe` schema is exactly the projection of those 13 fields. `enabled`, `command`, `icon*`, `debugLog` and the rest are not in the panel, and changing them requires reloading the plugin (see `docs/configuration.md`).
+Only the 12 fields declared `.volatile()` in the Host's `Config` are writable; the `describe` schema is exactly the projection of those 12 fields. `enabled`, `command`, `icon*`, `debugLog` and the rest are not in the panel, and changing them requires reloading the plugin (see `docs/configuration.md`).
 
 ## 6. Connector group gating
 
@@ -200,10 +200,10 @@ The tests are concentrated in `test/client.test.js` (44 items): `createPage` fak
 | heartbeat | mark only when visible/focused/active all hold; hold expiry stops the mark; the hold value is read fresh every beat; no mark without a main-view Session; the mark payload is acknowledge |
 | listeners | the eight events' target/type/passive/capture match the code; the cleanup function removes the timer and every listener |
 | panel subject | another plugin's subject returns `null`; a detail page that was never opened does not `describe` |
-| panel controls | the four section groups' titles and language switching; all 13 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
+| panel controls | the four section groups' titles and language switching; all 12 fields have a matching control (the recipient input appears per gating); a slider only drags without writing and converts to milliseconds on release; an existing value beyond the track is shown truthfully |
 | settings write | switch/language segment writes carry the revision; a conflict re-describes and retries once; the returned new revision serves the next write; a namespace exposed through `ctx.get` is writable too |
 | settings absent | with no settings service the controls are disabled with a hint and the heartbeat carries on; a missing namespace degrades the same way; only volatile fields are writable |
 | connector gate | no `connectorAccounts` → `no-connectors`; a stream without a Feishu entry → `not-installed`; only `connected` lets the switch move; `checking`/`disconnected`/the 5-second timeout/a stream throw each have their own hint; a schema missing the fields → `unsupported`; unmount aborts the account stream |
 | store contract | `getSnapshot` is stable, subscriptions can be disposed, and the semantics of touch/wake/beat and the snapshot fields |
 
-Next: `docs/configuration.md` is the reference for the 35 configuration items and common combinations.
+Next: `docs/configuration.md` is the reference for the 33 configuration items and common combinations.

@@ -2,9 +2,9 @@
 # reads the session log feed (`session/event`) and the approval/question
 # waterfalls at the root context.
 # Everything that differs per desktop lives under `src/platform/`: the backend
-# raises the popup, reads do-not-disturb and plays the cue (Linux `notify-send`,
-# macOS `osascript`, Windows PowerShell), and is chosen once per activation from
-# `process.platform`.
+# raises the popup and delivers the cue (Linux `notify-send` carries it as a
+# hint, macOS `osascript` names it, Windows PowerShell plays it), and the
+# backend is chosen once per activation from `process.platform`.
 # Options live in this row's `config`; every key is optional (see README).
 - insert:
     - id: dsh-attentive

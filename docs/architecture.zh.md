@@ -10,7 +10,7 @@ dsh-attentive 是 presence 感知的桌面通知插件：只有用户没有正�
 
 | 半边 | 产物 | 运行位置 | 职责 |
 | --- | --- | --- | --- |
-| Host | `dist/index.js` | DSH Host 进程（Node） | 订阅 `session/event`、审批与提问瀑布；决定要不要弹；spawn 通知与播放器；可选地把同一条通知交给飞书连接器；写 debug 日志 |
+| Host | `dist/index.js` | DSH Host 进程（Node） | 订阅 `session/event`、审批与提问瀑布；决定要不要弹；经平台后端弹一条通知，cue 也交给平台；可选地把同一条通知交给飞书连接器；写 debug 日志 |
 | Client | `dist/client.js` | DSH Web 页面（浏览器） | 判断页面是否被看着、每秒上报心跳、在插件详情页渲染设置面板 |
 
 两个半边没有自己的 socket、共享文件或 RPC，只通过 DSH 既有服务通信：Host 读 `sessionStatus.follow()` 的 `changed` 帧，Client 调 `remote.sessionStatus.mark()`；设置面板走 `remote.settings`，写回 profile 后由 settings 服务原地更新 Host 的 volatile 字段；连接器分组的账号状态来自 `remote.connectorAccounts.watch()`。`dist/` 不进 git，只随 npm 包发布（见 `docs/development.md`）。
@@ -25,13 +25,11 @@ flowchart LR
   D["DSH Host<br/>session/event · approval/request<br/>user-questions/request · sessionStatus"]
   P["插件 Host 半边<br/>dist/index.js"]
   S["DSH settings 服务<br/>describe / update"]
-  N["通知后端<br/>notify-send / osascript / PowerShell"]
-  A["播放器<br/>paplay / pw-play / afplay / SoundPlayer"]
+  N["通知后端 / 通知服务<br/>notify-send / osascript / PowerShell"]
   F["飞书连接器通道<br/>lark-cli im +messages-send"]
 
   D -->|"session 事件"| P
-  P -->|"spawn 通知"| N
-  P -->|"spawn 播放器"| A
+  P -->|"spawn 通知（cue 随通知走）"| N
   P -->|"feishuSend 时额外发送"| F
   C -->|"心跳 mark<br/>Remote sessionStatus"| D
   D -->|"changed 帧<br/>follow()"| P
@@ -44,7 +42,7 @@ flowchart LR
 
 读图要点：
 
-- 通知和音效都由 Host 进程直接 spawn，浏览器是否打开、页面是否在前台都不影响投递。
+- 通知经平台发出：Linux 与 macOS 把 cue 随通知一起交给通知服务播放，Windows 自己播放；浏览器是否打开、页面是否在前台都不影响投递。
 - 心跳是反向的：页面 → `sessionStatus.mark()` → DSH 的 sessionStatus 服务 → Host 的 `follow()` 循环。Host 不信页面自报的“在看”，只信自己最近收到的帧。
 - settings 是第三条链路：页面写 profile 的 settings 文档，settings 服务更新插件 row 的 volatile 引用；同一份引用既被 Host 的下一次决策读到，也被推回页面。
 - 飞书是弹窗之外的**附加通道**：`feishuSend` 打开时，同一条已通过 presence 门禁的通知再交给 `lark-cli` 发一份；桌面弹窗和飞书发送互不等待，失败也互不牵连。
@@ -57,7 +55,7 @@ sequenceDiagram
   participant D as DSH Host
   participant B as 浏览器 / client 半边
   participant P as 插件 Host 半边
-  participant X as 通知后端 / 播放器
+  participant X as 通知后端
   participant F as 飞书连接器 / lark-cli
 
   D->>P: session/event: turn/start
@@ -77,8 +75,7 @@ sequenceDiagram
     opt feishuSend
       P->>F: lark-cli im +messages-send（不等待）
     end
-    P->>X: spawn 通知命令（或 PowerShell / osascript）
-    P->>X: spawn 播放器（受 soundEnabled 与 volume 控制）
+    P->>X: spawn 通知（cue 随通知走；Windows 再 spawn 播放器）
     X-->>P: DeliveryResult（退出码 / stderr）
     P->>P: 追加 debug 日志 sent / failed
   end
@@ -123,14 +120,14 @@ sequenceDiagram
 
 | 通道 | 覆盖字段 | 生效时机 | 写到哪里 |
 | --- | --- | --- | --- |
-| 插件行 `config` | 全部 35 项 | 非 volatile 的 22 项在 `apply` 时解析；改后需重载插件 | profile 的 `cordis.patch.yml` 行配置 |
-| volatile 字段 | 13 项（`Config` 里声明 `.volatile()`） | 原地更新稳定引用，Host 每次决策重新读 | settings 服务更新引用；客户端 boot 拿到同一组引用 |
-| 详情页面板 | 仅上述 13 项 | 保存后立即生效，不重载插件 | `remote.settings.update(ns, patch, revision)` → profile 用户设置 |
+| 插件行 `config` | 全部 33 项 | 非 volatile 的 21 项在 `apply` 时解析；改后需重载插件 | profile 的 `cordis.patch.yml` 行配置 |
+| volatile 字段 | 12 项（`Config` 里声明 `.volatile()`） | 原地更新稳定引用，Host 每次决策重新读 | settings 服务更新引用；客户端 boot 拿到同一组引用 |
+| 详情页面板 | 仅上述 12 项 | 保存后立即生效，不重载插件 | `remote.settings.update(ns, patch, revision)` → profile 用户设置 |
 
-- **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、`player`、图标/音效/标题/长度/日志等都在 activation 时定型。
+- **通道 1** 不进入运行时更新：`enabled`、`leadOnly`、`command`、图标/音效/标题/长度/日志等都在 activation 时定型。
 - **通道 2** 的引用形状是 `{ get(): T }`；`resolveOptions` 负责解引用，`createOptionSource().current()` 在每次决策时重跑整张表。客户端侧拿到的是带 `get`/`getSnapshot`/`subscribe` 的引用。
 - **通道 3** 只能写 volatile：面板的 `describe()` 找到本插件的 namespace，用返回的 `revision` 做乐观并发控制，冲突重试一次；profile 没挂 settings 服务时面板禁用，但心跳照跑。
-- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`volume`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
+- **注意“volatile”不等于每条代码路径都实时读**：`soundEnabled`、`presenceWindowMs`、结果开关、`language`（弹窗和面板文案）是逐次读的；但 `delivery` 在创建时快照了 `command`/`appName`/`urgency`/`timeoutMs`/`enabled`，`turn`/`presence`/`tool` 的启用条件（`enabled`、`leadOnly`、`watchPresence`、`tool`、`guidance`）也在 activation 时决定。`language` 只影响弹窗和面板文案；给 agent 看的 `notify` 回执固定英文。
 
 ## 7. presence 链路与 `activityHoldMs` 的分工
 

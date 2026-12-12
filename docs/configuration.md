@@ -7,13 +7,13 @@ This document answers: which settings the plugin has, what their defaults are, w
 ## 1. Resolution rules
 
 - Every key is optional; unknown keys in the plugin row's `config` are ignored, a value of the wrong type falls back to the default, and activation never fails because of one line of configuration.
-- Only three type checks are performed: boolean, finite non-negative number, string. The schema's `min/max/union` validation is **not** done; `presenceWindowMs: 20`, `volume: 2` and `language: 'fr'` all resolve, and each consumer interprets them in its own way.
+- Only three type checks are performed: boolean, finite non-negative number, string. The schema's `min/max/union` validation is **not** done; `presenceWindowMs: 20` and `language: 'fr'` both resolve, and each consumer interprets them in its own way.
 - A `config` that is `null`, an array, or not an object is equivalent to all defaults.
 - For the implementation and its failure modes, see the `config.ts` section of `docs/modules.md`.
 
-## 2. All 35 settings
+## 2. All 33 settings
 
-"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 13 settings.
+"volatile" = the field declares `.volatile()` in `Config` and is updated in place through a stable reference; "panel" = changeable among the four control groups on the detail page. The two are exactly the same set of 12 settings.
 
 | Key | Default | Description | volatile | Panel |
 | --- | --- | --- | --- | --- |
@@ -30,15 +30,13 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `titleCompleted` | `''` | Fixed completion title; empty = use the session title | no | no |
 | `titleError` | `''` | Fixed error title; empty = use the session title | no | no |
 | `titleAttention` | `''` | Fixed title for blocked/max-tokens/interrupt; approvals and questions do not use it | no | no |
-| `icon` | `icons/ok.png` | Linux and macOS (helper path): the completion icon; relative to the plugin package directory, or an absolute path/`~/`; a theme name is Linux-only | no | no |
-| `iconError` | `icons/error.png` | Linux and macOS (helper path): the error icon; falls back to `icon` when it cannot be resolved | no | no |
-| `iconAttention` | `icons/attention.png` | Linux and macOS (helper path): the waiting/blocked icon; falls back to `icon` when it cannot be resolved | no | no |
-| `sound` | `sounds/bounce.ogg` | Completion sound; empty or a missing file = silent. On the macOS helper path the file is copied into `~/Library/Sounds` and played by name | no | no |
+| `icon` | `icons/ok.png` | Linux only: the completion icon; relative to the plugin package directory, or an absolute path/`~/`; a theme name is also accepted | no | no |
+| `iconError` | `icons/error.png` | Linux only: the error icon; falls back to `icon` when it cannot be resolved | no | no |
+| `iconAttention` | `icons/attention.png` | Linux only: the waiting/blocked icon; falls back to `icon` when it cannot be resolved | no | no |
+| `sound` | `sounds/bounce.ogg` | Completion sound; empty or a missing file = silent. Linux hands the file to the notification service as a sound hint; macOS copies the file into `~/Library/Sounds` and names it in the notification | no | no |
 | `soundAttention` | `sounds/spring.ogg` | Waiting/blocked/approval/question sound | no | no |
 | `soundError` | `sounds/fail.ogg` | Error sound; empty or missing falls back to `soundAttention` | no | no |
-| `soundEnabled` | `true` | Global cue switch; off silences every cue the plugin plays itself while the popup, the unread mark and the Feishu copy still go out | yes | yes |
-| `volume` | `0.85` | 0–1; mapped to the player on Linux and to `afplay` on the macOS fallback; ignored on Windows and by the macOS helper path (system alert volume); the detail page shows 0–100% | yes | yes |
-| `player` | `''` | Linux only: the player command; when empty, probes `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | no | no |
+| `soundEnabled` | `true` | Global cue switch; off stops the notification from carrying a cue while the popup, the unread mark and the Feishu copy still go out. The volume and playback are the platform's | yes | yes |
 | `feishuSend` | `false` | When on, every notification already decided to be sent is also sent once through the Feishu connector; desktop and Feishu do not affect each other | yes | yes |
 | `feishuTarget` | `''` | Feishu recipient: `oc_…` a group chat, `ou_…` a user; empty = send to the currently signed-in account itself | yes | yes |
 | `tool` | `true` | Whether to register the `notify` tool; when off, the guidance disappears with it (see the prompt) | no | no |
@@ -55,9 +53,9 @@ This document answers: which settings the plugin has, what their defaults are, w
 
 ## 3. volatile semantics
 
-The 13 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `suppressWhileChildrenRun`, `volume`, `feishuSend`, `feishuTarget`, `language`.
+The 12 volatile fields are: `presenceWindowMs`, `activityHoldMs`, `debugPresence`, `notifyOnCompleted`, `notifyOnError`, `notifyOnAttention`, `notifyOnAborted`, `soundEnabled`, `suppressWhileChildrenRun`, `feishuSend`, `feishuTarget`, `language`.
 
-- **Why only these 13 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
+- **Why only these 12 can be changed from the panel**: the browser boot syncs only top-level volatile fields, and the schema the panel can read covers only them; non-volatile values are plain values at load time, with no reference that could be updated in place. To let the panel change a field, first declare it `.volatile()` in `Config`, then add it to the panel controls (see `docs/development.md`).
 - **Why a write takes effect immediately**: the settings service writes the new value into the profile's settings document and updates the plugin row's volatile reference; the Host re-resolves it through `options.current()` on every decision, and the client receives the pushed `SyncedConfigRef`. Neither a plugin reload nor a page refresh is needed.
 - **Why a write sometimes seems to have no effect**: fields that are not volatile (`enabled`, `command`, `icon*`, `debugLog` and so on) are fixed at activation, so a configuration change needs a plugin reload; `enabled` is the master switch but is not in `Config`, so the panel has no such control at all. `watchPresence`, `leadOnly`, `tool` and `guidance` are also decided at activation.
 - **Agent-facing text stays English**: the `notify` tool's transcript receipt is read by the model, not the user, so it is English-only and does not follow `language`; changing the language affects popups and panel copy only.
@@ -120,7 +118,7 @@ Five minutes without touching the mouse still counts as watching. Conversely, `w
 soundEnabled: false
 ```
 
-`soundEnabled: false` silences every cue the plugin plays itself but leaves the popup, the unread mark and the Feishu copy in place; `volume: 0` still spawns the player, and only an empty path truly does not spawn one; when `soundError` is empty it falls back to `soundAttention`. On the macOS helper path the cue rides inside the notification and macOS owns Focus: `volume` does not apply.
+`soundEnabled: false` leaves the popup, the unread mark and the Feishu copy in place but stops the notification from carrying a cue. How loud it is, and whether a platform plays it at all, is the platform's decision: Linux hands the cue to the notification service as a `sound-file` hint, macOS names an installed sound, and Windows plays the file itself. When `soundError` is empty it falls back to `soundAttention`.
 
 **Still receive them while away from the computer**: `feishuSend: true`, `feishuTarget: ''`; first confirm the Feishu connector is authorized, and an empty recipient sends to the signed-in account itself.
 
@@ -137,9 +135,9 @@ The former makes the Host write one JSON line per decision (for the event table 
 
 | Change | How it takes effect |
 | --- | --- |
-| The 13 settings in the panel | Immediately, with no plugin reload and no page refresh |
-| Editing the plugin row's `config` directly | Takes effect after a plugin reload; if the change touches the 13 volatile fields and is written through the settings service, it takes effect in place |
-| The remaining 22 settings | Take effect after a plugin reload; among them the asset-like ones such as `command`/`player`/`icon*`/`sound*` use the new value on the next delivery after the reload |
+| The 12 settings in the panel | Immediately, with no plugin reload and no page refresh |
+| Editing the plugin row's `config` directly | Takes effect after a plugin reload; if the change touches the 12 volatile fields and is written through the settings service, it takes effect in place |
+| The remaining 21 settings | Take effect after a plugin reload; among them the asset-like ones such as `command`/`icon*`/`sound*` use the new value on the next delivery after the reload |
 | `enabled: false` | After a reload nothing pops at all; re-enabling also needs a reload |
 
 Next: `docs/development.md` covers the build, test, extension and release workflows.

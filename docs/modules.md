@@ -17,9 +17,9 @@ Convention: the signatures below are taken from the implementation, and the valu
 
 ## `config.ts`
 
-- **Responsibility**: define the 35 options and their defaults; parse the loader row's hand-written `config` tolerantly into a complete `Options`; dereference volatile fields; provide the latest snapshot for each decision; declare the schema of the settings form.
+- **Responsibility**: define the 33 options and their defaults; parse the loader row's hand-written `config` tolerantly into a complete `Options`; dereference volatile fields; provide the latest snapshot for each decision; declare the schema of the settings form.
 - **Public interface**:
-  - `interface Options` (35 fields), `const DEFAULTS: Options`.
+  - `interface Options` (33 fields), `const DEFAULTS: Options`.
   - `resolveOptions(config: unknown): Options`.
   - `interface OptionSource { current(): Options }`, `createOptionSource(config: unknown): OptionSource`.
   - `Config: unknown` (the schemastery object; `undefined` when DSH is not installed).
@@ -109,7 +109,7 @@ Convention: the signatures below are taken from the implementation, and the valu
   - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/connector-sent/connector-skipped/connector-failed`.
   - In the notification result `code === undefined` counts as "the platform never started at all" and records `failed`; everything else (including a non-zero code) records `sent`, with `code/signal/stderr` recorded as is. Note that the three platforms differ in their `delivered` detail: Linux omits `code` when spawn fails, while macOS/Windows carry `code: null`, so on those two a spawn failure lands as `sent` (`code: null`) — an actual behavior worth knowing when reading the logs.
 - **Failure modes**: `backend.notify` throwing synchronously → `spawn-failed`; a rejected Promise → `failed`; a cue spawn/play failure affects only the sound; an unavailable connector records one `connector-skipped` line and neither resends nor silences the desktop notification; when the log file is not writable, `appendFile(...).catch(() => {})` swallows it silently.
-- **Where it is tested**: the send/sound/presence/volume/disabled cases in `test/plugin.test.js`, including `a sound-carrying backend gets the cue in the notification and no player` and `the global sound switch silences cues live but keeps the popup`, plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
+- **Where it is tested**: the send/sound/presence/mute/disabled cases in `test/plugin.test.js`, including `a sound-carrying backend gets the cue in the notification and no player` and `the global sound switch silences cues live but keeps the popup`, plus the Feishu channel's `stays off until switched on`, `also sends after the popup`, `switching feishuSend on applies to the next turn`, `configured receiver reaches connector`, `presence-silenced is not sent to Feishu`, `failed connector send leaves the popup untouched` and `unavailable connector is a skip`; `test/connector.test.js` covers the connector itself.
 
 ## `presence.ts`
 
@@ -202,7 +202,7 @@ Convention: the signatures below are taken from the implementation, and the valu
   - `resolveIcon` treats a value without `/` as an icon theme name: it searches `icons/hicolor/<size>/apps/<name>.png` under `$XDG_DATA_HOME` or `~/.local/share` from largest to smallest; when none is found it returns the theme name as is (leaving the resolution to the notification daemon).
   - The icon set falls back to the completion icon; `iconFor` returns the completion icon for an unknown cue; `cueFor` returns `''` for an unknown cue.
 - **Failure modes**: a missing file only disables that sound/icon and does not affect the popup; when `readdirSync` fails the theme name is handed out as is; a whitespace-only configuration counts as empty.
-- **Where it is tested**: the path/theme name/player/default asset cases in `test/notify.test.js`; `test/platform.test.js` covers `cueFormat` and `.wav` selection.
+- **Where it is tested**: the path/theme name/default asset cases in `test/notify.test.js`; `test/platform.test.js` covers `cueFormat` and `.wav` selection.
 
 ## `text.ts`
 
@@ -269,7 +269,8 @@ When `debugLog` is non-empty, `createRecorder` appends one JSON line to the file
 | `spawn-failed` | `error` | The synchronous spawn threw |
 | `sound-played` | `file`, `code`, `signal` | The sound command succeeded |
 | `sound-failed` | `file`, `error` | The sound command failed or rejected |
-| `sound-spawn-failed` | `file`, `error` | Spawning the player threw synchronously |
+| `sound-spawn-failed` | `file`, `error` | The cue player threw synchronously (Windows; macOS has no player) |
+| `sound-unsupported` | `file` | A backend that is not sound-carrying has no `playCue`; none ships today |
 | `sound-skipped` | `reason` (`busy`/`muted`), `cue` | The previous cue is still playing, or the user muted every cue |
 | `presence-watching` | `session` | The user is watching, so presence suppressed the notification |
 | `connector-probe` | `connector`, `ready`, optional `reason` | One real result of the Feishu account probe |

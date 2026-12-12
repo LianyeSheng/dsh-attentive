@@ -36,9 +36,8 @@ export interface UiCopy {
   readonly activityHoldDescription: string
   readonly presenceWindowLabel: string
   readonly presenceWindowDescription: string
-  readonly volumeLabel: string
-  readonly volumeDescription: string
   readonly soundLabel: string
+  readonly soundDescription: string
   readonly muteSound: string
   readonly unmuteSound: string
   readonly notifyOnCompleted: string
@@ -59,8 +58,6 @@ export interface UiCopy {
   readonly beatsDetail: string
   /** Template with `{amount}`. */
   readonly seconds: string
-  /** Template with `{amount}`. */
-  readonly percent: string
   readonly loading: string
   readonly unavailable: string
   readonly notWritable: string
@@ -91,9 +88,8 @@ export const UI_TEXT: LocalizedText<UiCopy> = {
   activityHoldDescription: { zh: "最后一次交互之后多久仍算正在看", en: "How long after the last interaction the page still counts as watching" },
   presenceWindowLabel: { zh: "静音窗口", en: "Presence window" },
   presenceWindowDescription: { zh: "心跳的有效期，过期就当作你已经离开", en: "How long a heartbeat stays valid before you count as away" },
-  volumeLabel: { zh: "音量", en: "Volume" },
-  volumeDescription: { zh: "提醒音的音量", en: "Volume of the reminder sound" },
   soundLabel: { zh: "声音", en: "Sound" },
+  soundDescription: { zh: "关掉后通知不再带提示音；弹窗和飞书副本不受影响。", en: "Turn it off and the notification carries no cue; the popup and the Feishu copy still go out." },
   muteSound: { zh: "静音", en: "Mute" },
   unmuteSound: { zh: "开启声音", en: "Turn sound on" },
   notifyOnCompleted: { zh: "完成时提醒", en: "Notify when a turn completes" },
@@ -110,7 +106,6 @@ export const UI_TEXT: LocalizedText<UiCopy> = {
   idleDetail: { zh: "超过 {seconds} 秒没有交互", en: "No interaction for over {seconds}s" },
   beatsDetail: { zh: "已上报心跳 {count} 次", en: "Heartbeats reported: {count}" },
   seconds: { zh: "{amount} 秒", en: "{amount} s" },
-  percent: { zh: "{amount}%", en: "{amount}%" },
   loading: { zh: "正在读取设置…", en: "Reading settings…" },
   unavailable: { zh: "这个 profile 没有启用设置服务，改不了", en: "This profile runs no settings service, so these controls cannot change" },
   notWritable: { zh: "这个 profile 里改不了这个字段", en: "This profile cannot change this field live" },

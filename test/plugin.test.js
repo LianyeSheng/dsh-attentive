@@ -125,7 +125,7 @@ function harness(
   if (cueSounds !== undefined) deps.cueSounds = cueSounds
   activate(
     ctx,
-    { command: 'true', player: 'true', enabled: true, debugLog: log, language: 'zh', ...config },
+    { command: 'true', enabled: true, debugLog: log, language: 'zh', ...config },
     deps,
   )
   return {
@@ -390,7 +390,7 @@ test('an empty-body turn still reaches a sound-carrying backend', async () => {
   app.dispose()
 
   const request = backend.calls.notifications[0]
-  assert.equal(request.body, '', 'an empty body must not be dropped on the helper path')
+  assert.equal(request.body, '', 'an empty body must not be dropped on the carrying path')
   assert.equal(request.cue, 'attention')
   assert.equal(request.soundName, 'a')
 })
@@ -866,8 +866,8 @@ function fakeBackend(options = {}) {
       calls.notifications.push(request)
       return { ok: true, code: 0 }
     },
-    async playCue(file, volume) {
-      calls.cues.push({ file, volume })
+    async playCue(file) {
+      calls.cues.push({ file })
       return { ok: true, code: 0 }
     },
     dispose() {
@@ -1466,26 +1466,32 @@ test('a language change applies to the next blocked turn', async () => {
   assert.equal(sent[1].body, 'Waiting for your input to continue', 'the next popup speaks the new language')
 })
 
-test('a volume change reaches the player on the next delivery', async () => {
-  const backend = fakeBackend()
-  const volume = liveRef(0.85)
-  const app = harness({ volume }, { backend })
+test('the mute switch reaches a sound-carrying backend live', async () => {
+  const backend = fakeBackend({ soundInNotification: true })
+  const soundEnabled = liveRef(true)
+  const app = harness({ soundEnabled }, {
+    backend,
+    cueSounds: { completed: 'dsh-attentive-completed', attention: 'a', error: 'e' },
+  })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 66, reason: { kind: 'completed' } } })
-  await waitForEvents(app.log, ['sent', 'sound-played'])
+  await waitForEvent(app.log, 'sent')
 
-  volume.set(0.5)
+  soundEnabled.set(false)
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 67, reason: { kind: 'completed' } } })
   await waitForSends(app.log, 2)
-  const deadline = Date.now() + 3000
-  while (Date.now() < deadline && backend.calls.cues.length < 2) await settle(25)
+  await settle(80)
+  const records = readRecords(app.log)
   app.dispose()
 
-  assert.deepEqual(
-    backend.calls.cues.map((cue) => cue.volume),
-    [0.85, 0.5],
-    'the cue volume is read live, not captured at activation',
-  )
-  assert.match(backend.calls.cues[0].file, /sounds\/bounce\.ogg$/)
+  const [loud, muted] = backend.calls.notifications
+  assert.equal(loud.withSound, true, 'the first popup carries the cue')
+  assert.equal(loud.soundName, 'dsh-attentive-completed')
+  assert.match(loud.cueFile, /sounds\/bounce\.ogg$/, 'the cue file is the resolved asset')
+  assert.equal(muted.withSound, false, 'the muted popup still goes out')
+  assert.equal(muted.soundName, '', 'but names no sound')
+  assert.equal(muted.cueFile, '', 'and hands no file to the service')
+  assert.ok(records.some((record) => record.event === 'sound-skipped' && record.reason === 'muted'))
+  assert.equal(backend.calls.cues.length, 0, 'the carrying backend never plays anything itself')
 })
 
 test('the global sound switch silences cues live but keeps the popup', async () => {

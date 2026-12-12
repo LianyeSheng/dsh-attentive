@@ -17,23 +17,16 @@ export { createDarwinBackend } from './darwin.ts'
 export { createLinuxBackend } from './linux.ts'
 export { createWindowsBackend } from './win32.ts'
 
-/** Per-activation inputs a platform backend may need. */
-export interface BackendSelection {
-  /** Package root, so the macOS backend can find its bundled helper binary. */
-  packageDir?: string
-}
-
 /**
  * Create the desktop backend for one platform.
  *
  * @param platform - a Node `process.platform` value; defaults to this process's.
- * @param selection - optional per-activation paths; the Host passes the package root.
  * @returns the backend for that platform.
  */
-export function createBackend(platform: string = process.platform, selection: BackendSelection = {}): DesktopBackend {
+export function createBackend(platform: string = process.platform): DesktopBackend {
   switch (platform) {
     case 'darwin':
-      return createDarwinBackend({ packageDir: selection.packageDir })
+      return createDarwinBackend()
     case 'win32':
       return createWindowsBackend()
     default:

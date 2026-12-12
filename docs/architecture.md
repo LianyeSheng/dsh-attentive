@@ -10,7 +10,7 @@ dsh-attentive is a presence-aware desktop notification plugin: it pops only when
 
 | Half | Artifact | Where it runs | Responsibility |
 | --- | --- | --- | --- |
-| Host | `dist/index.js` | DSH Host process (Node) | Subscribes to `session/event`, the approval and question waterfalls; decides whether to pop; spawns the notifier and the player; optionally hands the same notification to the Feishu connector; writes debug logs |
+| Host | `dist/index.js` | DSH Host process (Node) | Subscribes to `session/event`, the approval and question waterfalls; decides whether to pop; raises one popup through the platform backend and lets it own the cue; optionally hands the same notification to the Feishu connector; writes debug logs |
 | Client | `dist/client.js` | DSH Web page (browser) | Decides whether the page is being watched, reports a heartbeat every second, and renders the settings panel on the plugin detail page |
 
 The two halves have no socket, shared file, or RPC of their own; they communicate only through services DSH already provides: the Host reads the `changed` frames of `sessionStatus.follow()`, and the Client calls `remote.sessionStatus.mark()`; the settings panel goes through `remote.settings`, and after it writes back to the profile the settings service updates the Host's volatile fields in place; the connector group's account status comes from `remote.connectorAccounts.watch()`. `dist/` does not go into git and ships only with the npm package (see `docs/development.md`).
@@ -25,13 +25,11 @@ flowchart LR
   D["DSH Host<br/>session/event · approval/request<br/>user-questions/request · sessionStatus"]
   P["插件 Host 半边<br/>dist/index.js"]
   S["DSH settings 服务<br/>describe / update"]
-  N["通知后端<br/>notify-send / osascript / PowerShell"]
-  A["播放器<br/>paplay / pw-play / afplay / SoundPlayer"]
+  N["通知后端 / 通知服务<br/>notify-send / osascript / PowerShell"]
   F["飞书连接器通道<br/>lark-cli im +messages-send"]
 
   D -->|"session 事件"| P
-  P -->|"spawn 通知"| N
-  P -->|"spawn 播放器"| A
+  P -->|"spawn 通知（cue 随通知走）"| N
   P -->|"feishuSend 时额外发送"| F
   C -->|"心跳 mark<br/>Remote sessionStatus"| D
   D -->|"changed 帧<br/>follow()"| P
@@ -44,7 +42,7 @@ flowchart LR
 
 Key points for reading the diagram:
 
-- The Host process spawns both the notification and the sound directly; whether the browser is open or the page is in the foreground does not affect delivery.
+- The Host process raises the popup through the platform: Linux and macOS carry the cue inside the notification and let the platform's notification service play it, while Windows plays the cue itself. Whether the browser is open or the page is in the foreground does not affect delivery.
 - The heartbeat runs the other way: page → `sessionStatus.mark()` → DSH's sessionStatus service → the Host's `follow()` loop. The Host does not trust the page's self-reported “watching”; it trusts only the frames it received most recently.
 - settings is the third path: the page writes the profile's settings document, and the settings service updates the volatile reference on the plugin row; that same reference is both read by the Host's next decision and pushed back to the page.
 - Feishu is an **additional channel** beside the popup: when `feishuSend` is on, the same notification that already passed the presence gate is handed to `lark-cli` for one more send; the desktop popup and the Feishu send do not wait on each other, and their failures do not implicate each other.
@@ -57,7 +55,7 @@ sequenceDiagram
   participant D as DSH Host
   participant B as 浏览器 / client 半边
   participant P as 插件 Host 半边
-  participant X as 通知后端 / 播放器
+  participant X as 通知后端
   participant F as 飞书连接器 / lark-cli
 
   D->>P: session/event: turn/start
@@ -77,8 +75,7 @@ sequenceDiagram
     opt feishuSend
       P->>F: lark-cli im +messages-send（不等待）
     end
-    P->>X: spawn 通知命令（或 PowerShell / osascript）
-    P->>X: spawn 播放器（受 soundEnabled 与 volume 控制）
+    P->>X: spawn 通知（cue 随通知走；Windows 再 spawn 播放器）
     X-->>P: DeliveryResult（退出码 / stderr）
     P->>P: 追加 debug 日志 sent / failed
   end
@@ -123,14 +120,14 @@ With `notifyOnAttention: false` an approval/question neither pops nor consumes t
 
 | Path | Fields covered | When it takes effect | Where it is written |
 | --- | --- | --- | --- |
-| Plugin row `config` | All 35 items | The 22 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
-| volatile fields | 13 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
-| Detail-page panel | Only the 13 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
+| Plugin row `config` | All 33 items | The 21 non-volatile ones are resolved at `apply`; a change requires reloading the plugin | The row configuration in the profile's `cordis.patch.yml` |
+| volatile fields | 12 items (declared `.volatile()` in `Config`) | Updates the stable reference in place, and the Host re-reads it on every decision | The settings service updates the reference; the client boot gets the same set of references |
+| Detail-page panel | Only the 12 items above | Takes effect immediately after saving, with no plugin reload | `remote.settings.update(ns, patch, revision)` → profile user settings |
 
-- **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, `player`, the icon/sound/title/length/logging, and the like are all fixed at activation.
+- **Path 1** does not take part in runtime updates: `enabled`, `leadOnly`, `command`, the icon/sound/title/length/logging, and the like are all fixed at activation.
 - The reference shape of **path 2** is `{ get(): T }`; `resolveOptions` dereferences it, and `createOptionSource().current()` reruns the whole table on every decision. The client side gets a reference with `get`/`getSnapshot`/`subscribe`.
 - **Path 3** can write only volatile fields: the panel's `describe()` finds this plugin's namespace and uses the returned `revision` for optimistic concurrency control, retrying once on a conflict; when the profile has no settings service mounted the panel is disabled, but the heartbeat keeps running.
-- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `volume`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` affects popups and panel copy only; the agent-facing `notify` receipt is English-only.
+- **Note that “volatile” does not mean every code path reads it live**: `soundEnabled`, `presenceWindowMs`, the result switches, and `language` (popup and panel copy) are read per call; but `delivery` snapshots `command`/`appName`/`urgency`/`timeoutMs`/`enabled` when it is created, and the enable conditions of `turn`/`presence`/`tool` (`enabled`, `leadOnly`, `watchPresence`, `tool`, `guidance`) are decided at activation too. `language` affects popups and panel copy only; the agent-facing `notify` receipt is English-only.
 
 ## 7. The presence path and the division of labor with `activityHoldMs`
 

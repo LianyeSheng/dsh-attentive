@@ -7,13 +7,13 @@
 ## 1. 解析规则
 
 - 所有键都可省略；插件行 `config` 里未知的键被忽略，类型不对的值退回默认值，激活不会因为一行配置失败。
-- 只做三种类型检查：布尔、有限非负数字、字符串。**不做** schema 的 `min/max/union` 校验；`presenceWindowMs: 20`、`volume: 2`、`language: 'fr'` 都能通过解析，由使用方分别解释。
+- 只做三种类型检查：布尔、有限非负数字、字符串。**不做** schema 的 `min/max/union` 校验；`presenceWindowMs: 20`、`language: 'fr'` 都能通过解析，由使用方分别解释。
 - `config` 为 `null`、数组或非对象时等价于全默认。
 - 详细实现与失败模式见 `docs/modules.md` 的 `config.ts` 一节。
 
-## 2. 完整 35 项
+## 2. 完整 33 项
 
-「volatile」= 字段在 `Config` 里声明 `.volatile()`，稳定引用原地更新；「面板」= 详情页四组控件里可改。两者恰好是同一组 13 项。
+「volatile」= 字段在 `Config` 里声明 `.volatile()`，稳定引用原地更新；「面板」= 详情页四组控件里可改。两者恰好是同一组 12 项。
 
 | 键 | 默认值 | 说明 | volatile | 面板 |
 | --- | --- | --- | --- | --- |
@@ -30,15 +30,13 @@
 | `titleCompleted` | `''` | 固定完成标题；空 = 用 Session 标题 | 否 | 不可 |
 | `titleError` | `''` | 固定报错标题；空 = 用 Session 标题 | 否 | 不可 |
 | `titleAttention` | `''` | 固定阻塞/超长/中断标题；审批/提问不用它 | 否 | 不可 |
-| `icon` | `icons/ok.png` | Linux 与 macOS（helper 路径）：完成图标；相对插件包目录，或绝对路径/`~/`；主题名仅 Linux | 否 | 不可 |
-| `iconError` | `icons/error.png` | Linux 与 macOS（helper 路径）：报错图标；解析失败退回 `icon` | 否 | 不可 |
-| `iconAttention` | `icons/attention.png` | Linux 与 macOS（helper 路径）：等待/阻塞图标；解析失败退回 `icon` | 否 | 不可 |
-| `sound` | `sounds/bounce.ogg` | 完成音效；空或文件缺失 = 静音。macOS helper 路径会复制到 `~/Library/Sounds` 并按名字播放 | 否 | 不可 |
+| `icon` | `icons/ok.png` | 仅 Linux：完成图标；相对插件包目录，或绝对路径/`~/`；也接受主题名 | 否 | 不可 |
+| `iconError` | `icons/error.png` | 仅 Linux：报错图标；解析失败退回 `icon` | 否 | 不可 |
+| `iconAttention` | `icons/attention.png` | 仅 Linux：等待/阻塞图标；解析失败退回 `icon` | 否 | 不可 |
+| `sound` | `sounds/bounce.ogg` | 完成音效；空或文件缺失 = 静音。Linux 把文件作为声音提示交给通知服务；macOS 把文件复制到 `~/Library/Sounds` 并在通知里按名字引用 | 否 | 不可 |
 | `soundAttention` | `sounds/spring.ogg` | 等待/阻塞/审批/提问音效 | 否 | 不可 |
 | `soundError` | `sounds/fail.ogg` | 报错音效；空或缺失退回 `soundAttention` | 否 | 不可 |
-| `soundEnabled` | `true` | 全局提醒音开关；关闭后插件自己播放的 cue 都不播，弹窗、未读标记和飞书副本照常 | 是 | 可 |
-| `volume` | `0.85` | 0–1；Linux 映射到播放器、macOS 回退路径映射到 `afplay`；Windows 与 macOS helper 路径忽略（由系统提醒音量决定）；详情页显示 0–100% | 是 | 可 |
-| `player` | `''` | 仅 Linux：播放器命令；空则探测 `paplay`/`pw-play`/`ffplay`/`mpv`/`aplay` | 否 | 不可 |
+| `soundEnabled` | `true` | 全局提醒音开关；关闭后通知不再带 cue，弹窗、未读标记和飞书副本照常。音量与播放归平台管 | 是 | 可 |
 | `feishuSend` | `false` | 打开后，每条已决定发送的通知再通过飞书连接器发一份；桌面与飞书互不影响 | 是 | 可 |
 | `feishuTarget` | `''` | 飞书接收者：`oc_…` 群聊、`ou_…` 用户，空 = 发给当前登录账号本人 | 是 | 可 |
 | `tool` | `true` | 是否注册 `notify` 工具；关掉时指导语也一起消失（见提示词） | 否 | 不可 |
@@ -55,9 +53,9 @@
 
 ## 3. volatile 语义
 
-13 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`suppressWhileChildrenRun`、`volume`、`feishuSend`、`feishuTarget`、`language`。
+12 个 volatile 字段是：`presenceWindowMs`、`activityHoldMs`、`debugPresence`、`notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`soundEnabled`、`suppressWhileChildrenRun`、`feishuSend`、`feishuTarget`、`language`。
 
-- **为什么只有这 13 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
+- **为什么只有这 12 个能面板改**：浏览器 boot 只同步顶层 volatile 字段，面板能读到的 schema 也只覆盖它们；非 volatile 值在加载时就是普通值，没有可以原地更新的引用。要让面板改一个字段，先把它在 `Config` 里声明 `.volatile()`，再把它加进面板控件（见 `docs/development.md`）。
 - **写了为什么立刻生效**：settings 服务把新值写进 profile 的 settings 文档并更新插件 row 的 volatile 引用；Host 每次决策 `options.current()` 重新解引用，客户端收到推送的 `SyncedConfigRef`。既不需要重载插件，也不需要刷新页面。
 - **写了为什么有时像没生效**：不是 volatile 的字段（`enabled`、`command`、`icon*`、`debugLog` 等）在 activation 时定型，改配置后要重载插件；`enabled` 虽然总开关但不在 `Config` 里，面板根本没有这个控件。`watchPresence`、`leadOnly`、`tool`、`guidance` 也是 activation 时决定。
 - **给 agent 看的文字固定英文**：`notify` 工具的 transcript 回执是给模型读的，不是给用户的，所以固定英文、不跟随 `language`；改语言只影响弹窗和面板文案。
@@ -120,7 +118,7 @@ activityHoldMs: 300000
 soundEnabled: false
 ```
 
-`soundEnabled: false` 只关掉插件自己播放的 cue，弹窗、未读标记和飞书副本照常；`volume: 0` 仍会 spawn 播放器，空路径才是真的不 spawn；`soundError` 为空时会回退 `soundAttention`。macOS helper 路径下 cue 随通知发出、Focus 归系统管：`volume` 不生效。
+`soundEnabled: false` 保留弹窗、未读标记和飞书副本，只是通知不再带 cue。响多大声、甚至平台放不播放都归平台决定：Linux 把 cue 作为 `sound-file` hint 交给通知服务，macOS 播放已安装的具名声音，Windows 自己播文件。`soundError` 为空时会回退 `soundAttention`。
 
 **离开电脑也想收到**：`feishuSend: true`、`feishuTarget: ''`；先确认飞书连接器已授权，接收者留空就发给登录账号本人。
 
@@ -137,9 +135,9 @@ debugPresence: true
 
 | 改动 | 生效方式 |
 | --- | --- |
-| 面板里的 13 项 | 立即，不重载插件、不刷新页面 |
-| 直接改插件行 `config` | 重载插件后生效；若改的是 13 个 volatile 字段且经 settings 服务写入，则原地生效 |
-| 其余 22 项 | 重载插件后生效；其中 `command`/`player`/`icon*`/`sound*` 等资产类在重载后的下一次投递时用新值 |
+| 面板里的 12 项 | 立即，不重载插件、不刷新页面 |
+| 直接改插件行 `config` | 重载插件后生效；若改的是 12 个 volatile 字段且经 settings 服务写入，则原地生效 |
+| 其余 21 项 | 重载插件后生效；其中 `command`/`icon*`/`sound*` 等资产类在重载后的下一次投递时用新值 |
 | `enabled: false` | 重载后完全不弹；重新启用也要重载 |
 
 下一份：`docs/development.md` 给出构建、测试、扩展和发布流程。

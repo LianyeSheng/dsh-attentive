@@ -227,12 +227,11 @@ export function createWindowsBackend(overrides: WindowsOverrides = {}): DesktopB
       }, { ok: false, detail: 'powershell did not run' })
     },
 
-    async playCue(file: string, _volume: number, _options: BackendOptions): Promise<DeliveryResult> {
+    async playCue(file: string, _options: BackendOptions): Promise<DeliveryResult> {
       return guarded(async () => {
         const path = typeof file === 'string' ? file : ''
-        // `volume` is dropped: Windows exposes no per-file volume for cues, and
-        // both players below run at the mixer level, so scaling would have to
-        // rewrite the audio and is not worth it.
+        // Playback runs at the mixer level: both branches below follow the
+        // system output volume instead of scaling it a second time.
         const script = path.toLowerCase().endsWith('.wav') ? soundPlayerCommand(path) : SYSTEM_SOUND_COMMAND
         const result = await run(powershell, [...POWERSHELL_FLAGS, '-Command', script], { stderr: 2000 }, children)
         return delivered(result)

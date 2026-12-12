@@ -113,10 +113,10 @@ export function resolveSound(sound: unknown, packageDir: string): string {
 /**
  * Pick the file a platform can decode.
  *
- * The shipped cues are Ogg Vorbis, which every player the Linux backend knows
- * decodes; a platform whose only player takes uncompressed audio asks for the
- * `.wav` sibling this package also ships. A file that has no sibling, or a
- * platform that reads Ogg, is left untouched.
+ * The shipped cues are Ogg Vorbis; a consumer that only decodes uncompressed
+ * audio — including the freedesktop `sound-file` hint the Linux notification
+ * service reads — asks for the `.wav` sibling this package also ships. A file
+ * that has no sibling, or a consumer that reads Ogg, is left untouched.
  *
  * @param file - an already resolved absolute path.
  * @param format - the cue format the backend supports.

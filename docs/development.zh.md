@@ -13,10 +13,9 @@
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/`（Host + 单文件 client；构建拼接 `src/client/` 模块、注入通用取词器并清理中间产物） |
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
-| `pnpm test` | 先 `build`，再 `node --test "test/*.test.js"`；当前 **234 项全过** |
+| `pnpm test` | 先 `build`，再 `node --test "test/*.test.js"`；当前 **227 项全过** |
 | `node --test "test/*.test.js"` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
 | `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
-| `pnpm run macos-helper` | 用 `bash src/macos/helper/build.sh` 重建 macOS 通知 helper（需 macOS + 命令行工具）；产物 `src/macos/bin/dsh-attentive-notify` 入库 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
 
 `test/platform.test.js` 直接 `import ../src/platform/*.ts`，依赖 Node 的类型剥离；Node 22.18 之前需要显式 `--experimental-strip-types`，Node 22.18 起默认开启。
@@ -27,9 +26,9 @@
 | --- | --- | --- | --- |
 | `plugin.test.js` | 75 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；内存版假桌面后端只记录通知与 cue、不 spawn；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
 | `client.test.js` | 44 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
-| `platform.test.js` | 41 | macOS/Windows 纯 argv/脚本构造、Linux/macOS/Windows 的真实 spawn 路径（含 helper argv 与 helper/osascript 分发）、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript, afplay, helperPath })` 指过去；不碰真实桌面 |
+| `platform.test.js` | 35 | macOS/Windows 纯 argv/脚本构造、Linux `notify-send` 及其 `sound-file` hint 的 argv、macOS AppleScript 的 sound name、Linux/macOS/Windows 的真实 spawn 路径、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript })` 指过去；不碰真实桌面 |
 | `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
-| `notify.test.js` | 34 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
+| `notify.test.js` | 33 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
 | `i18n.test.js` | 16 | 语言归一化、优先级、`localizeText`、偏好探针顺序、1 秒缓存 | 假 `clientModules`/`settings` 对象；不需要 DSH |
 
 **DSH 的伪造方式**：`plugin.test.js` 的 `ctx` 实现 `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`；`inject(['settings'], cb)` 在服务缺失时不调用 `cb`，与 Cordis 的“child 保持 pending”一致。`activate(ctx, config, { connector, backend })` 让测试替换飞书通道与桌面后端；harness 默认注入假后端，因此没有测试会构建本机真实后端。其余（options、presence、turn、delivery）保持 Host 真实接线。
@@ -49,7 +48,7 @@
 | `test/notify.test.js` | 默认值/解析/volatile 引用断言 |
 | `test/plugin.test.js` | 改完下一张通知就生效的端到端断言 |
 | `test/client.test.js` | 控件存在、写入值、禁用条件 |
-| `docs/configuration.md` | 35 项表加一行；volatile/面板计数同步 |
+| `docs/configuration.md` | 33 项表加一行；volatile/面板计数同步 |
 
 ### 加一条文案
 
@@ -108,7 +107,7 @@
 
 - **发布顺序是 PR → 合并 → npm 发布**：先发起 pull request，正式合并进 `main`，再用 `pnpm publish` 发布合并后的版本。不要从未合并的分支发布；如果 `package.json` 里的版本已在 registry 上，就在 PR 里先升版本，并在发布后用 `npm view dsh-attentive@<version> version` 核验，才算发布完成。
 - **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
-- `pnpm pack --dry-run --json` 当前是 **92 个文件**：`dist/` 42 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、`platform/*`、`connectors/*`）+ 50 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2、`src/macos/*` 7 个：预构建的 `bin/dsh-attentive-notify`、`helper/*` 五个源文件与 `NOTICE`）。新增源文件或文档后这个数字会变，发布前重新核对。
+- `pnpm pack --dry-run --json` 当前是 **85 个文件**：`dist/` 42 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
 - 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
 - `engines.dsh: ^0.2.0` 由 DSH 的 `plugin-compatibility.ts` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 检查；因此当前 `0.2.3-alpha.3` 能通过，而普通 semver 规则（不含 prerelease）会判为不满足。改这个范围前先想清楚要不要支持 prerelease。
 - `engines.node >= 22`；`dsh.bundle.platforms` 决定这个 bundle 允许在哪些平台安装；`dsh.client.platform = web` 决定浏览器半边加载。
@@ -126,6 +125,5 @@
 - **测试必须保持 dry run**：harness 默认注入内存版后端。若让 `activate` 构建真实的平台后端，在 macOS/Windows 上会真的弹通知、真的出声，而且 cue 路径（`.ogg` 还是 `.wav`）会变得依赖平台；需要脚本化失败时传 `{ backend }`。
 - **`node --test` 的参数是 glob，不是目录**：`node --test test/` 会把 `test/` 当模块路径，在 Node 22 及以上报 `MODULE_NOT_FOUND`；写成带引号的 `node --test "test/*.test.js"`（引号也让它在 Windows 上可用，cmd 不会展开通配符）。
 - **测试不要写死系统命令路径**：`/bin/true`、`/bin/false` 只有 Linux 有，macOS 放在 `/usr/bin`；按 `platform.test.js` 的做法，在 `SCRATCH` 或临时目录里造一个假可执行文件。
-- **改 `src/macos/helper/*` 必须重建并提交二进制**：重跑 `pnpm run macos-helper`，不要手改 `src/macos/bin/dsh-attentive-notify`。缺失 helper 会静默回退：测试和运行仍能工作，但 macOS 后端改用 `osascript` + `afplay`，失去自定义图标与具名通知声音。
 
 上一份：`docs/configuration.md`；回到总览可读 `docs/architecture.md`。

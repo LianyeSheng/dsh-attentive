@@ -15,9 +15,7 @@ import {
   composeNotification,
   createOptionSource,
   oneLine,
-  pickPlayer,
   planNotification,
-  playerArgs,
   resolveIcon,
   resolveOptions,
   resolveSound,
@@ -204,6 +202,17 @@ test('argv terminates options before the body', () => {
   ])
 })
 
+test('a cue file becomes the freedesktop sound-file hint', () => {
+  const options = resolveOptions({})
+  assert.deepEqual(
+    notificationArgs(options, { title: 'T', body: 'B' }, '', '/sounds/bounce.wav'),
+    [
+      '-a', DEFAULTS.appName, '-u', DEFAULTS.urgency, '-t', String(DEFAULTS.timeoutMs),
+      '--hint', 'string:sound-file:/sounds/bounce.wav', '--', 'T', 'B',
+    ],
+  )
+})
+
 test('a theme name resolves to the largest installed PNG', () => {
   const dataHome = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
   for (const size of ['48x48', '256x256', '16x16']) {
@@ -271,20 +280,6 @@ test('installNotificationSounds falls back to system sounds on failure', () => {
   assert.deepEqual(names, { completed: 'Glass', attention: 'Ping', error: '' })
 })
 
-test('each known player gets its own flags and volume', () => {
-  assert.deepEqual(playerArgs('paplay', '/s.ogg'), ['--volume=65536', '/s.ogg'], 'playerArgs defaults to full volume')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', 0.5), ['--volume=32768', '/s.ogg'])
-  assert.deepEqual(playerArgs('pw-play', '/s.ogg', 0.8), ['--volume=0.80', '/s.ogg'])
-  assert.deepEqual(playerArgs('ffplay', '/s.ogg', 0.6), [
-    '-nodisp', '-autoexit', '-loglevel', 'quiet', '-volume', '60', '/s.ogg',
-  ])
-  assert.deepEqual(playerArgs('mpv', '/s.ogg', 0.7), ['--no-video', '--really-quiet', '--volume=70', '/s.ogg'])
-  assert.deepEqual(playerArgs('aplay', '/s.wav'), ['-q', '/s.wav'], 'aplay has no volume flag')
-  assert.deepEqual(playerArgs('custom-player', '/s.ogg'), ['/s.ogg'], 'unknown players get the bare file')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', 7), ['--volume=65536', '/s.ogg'], 'volume is clamped')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', -1), ['--volume=0', '/s.ogg'], 'volume is clamped')
-})
-
 test('the shipped per-outcome assets resolve from the package', () => {
   const packageDir = new URL('..', import.meta.url).pathname
   const options = resolveOptions({})
@@ -296,20 +291,11 @@ test('the shipped per-outcome assets resolve from the package', () => {
   }
 })
 
-test('the first player on PATH wins and an empty PATH is safe', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
-  assert.equal(pickPlayer({ PATH: dir }), '')
-  writeFileSync(join(dir, 'ffplay'), '')
-  writeFileSync(join(dir, 'paplay'), '')
-  assert.equal(pickPlayer({ PATH: dir }), 'paplay')
-  assert.equal(pickPlayer({}), '')
-})
-
-test('the shipped default volume is 85% of full scale', () => {
-  assert.equal(DEFAULTS.volume, 0.85)
+test('the plugin owns no cue volume and no player', () => {
+  assert.equal('volume' in DEFAULTS, false, 'the platform owns the volume')
+  assert.equal('player' in DEFAULTS, false, 'no audio player is spawned')
+  assert.equal('player' in resolveOptions({ player: '/usr/bin/paplay' }), false, 'a hand-edited row is ignored')
   assert.equal(DEFAULTS.soundEnabled, true, 'cue sound ships on')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', DEFAULTS.volume), ['--volume=55706', '/s.ogg'])
-  assert.equal(playerArgs('ffplay', '/s.ogg', DEFAULTS.volume)[5], '85')
 })
 
 test('the presence setting is a client heartbeat window, not a grace period', () => {
@@ -332,12 +318,11 @@ test('the activity hold window is a client-only setting with a 6 s default', () 
 test('resolveOptions follows live Config references and validates their values', () => {
   assert.equal(resolveOptions({ activityHoldMs: { get: () => 60000 } }).activityHoldMs, 60000)
   assert.equal(resolveOptions({ notifyOnError: { get: () => false } }).notifyOnError, false)
-  assert.equal(resolveOptions({ volume: { get: () => 0.5 } }).volume, 0.5)
+  assert.equal(resolveOptions({ soundEnabled: { get: () => false } }).soundEnabled, false)
   assert.equal(resolveOptions({ language: { get: () => 'en' } }).language, 'en')
   // A reference is checked like a plain value: a bad value falls back.
   assert.equal(resolveOptions({ activityHoldMs: { get: () => 'soon' } }).activityHoldMs, DEFAULTS.activityHoldMs)
   assert.equal(resolveOptions({ notifyOnError: { get: () => 'no' } }).notifyOnError, true)
-  assert.equal(resolveOptions({ volume: { get: () => -1 } }).volume, DEFAULTS.volume)
   // A reference that throws is absent, not fatal.
   const throwing = { get: () => { throw new Error('gone') } }
   assert.equal(resolveOptions({ presenceWindowMs: throwing }).presenceWindowMs, DEFAULTS.presenceWindowMs)
@@ -345,21 +330,21 @@ test('resolveOptions follows live Config references and validates their values',
 })
 
 test('createOptionSource re-reads the live fields on every call', () => {
-  let volume = 0.85
+  let soundEnabled = true
   let notifyOnError = true
   const source = createOptionSource({
-    volume: { get: () => volume },
+    soundEnabled: { get: () => soundEnabled },
     notifyOnError: { get: () => notifyOnError },
   })
-  assert.equal(source.current().volume, 0.85)
+  assert.equal(source.current().soundEnabled, true)
   assert.equal(source.current().notifyOnError, true)
-  volume = 0.25
+  soundEnabled = false
   notifyOnError = false
-  assert.equal(source.current().volume, 0.25, 'a settings write is visible at once')
+  assert.equal(source.current().soundEnabled, false, 'a settings write is visible at once')
   assert.equal(source.current().notifyOnError, false)
   // Ordinary values resolve the same way every time, and a bare config is safe.
   assert.equal(source.current().command, DEFAULTS.command)
-  assert.equal(createOptionSource(undefined).current().volume, DEFAULTS.volume)
+  assert.equal(createOptionSource(undefined).current().soundEnabled, DEFAULTS.soundEnabled)
   assert.equal(createOptionSource(undefined).current().debugPresence, false)
 })
 

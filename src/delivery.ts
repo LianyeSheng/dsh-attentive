@@ -49,9 +49,9 @@ export type Notify = (
 export interface DeliveryDeps {
   backend: DesktopBackend
   /**
-   * Live option source. `soundEnabled` and `volume` are read per delivery, so a
-   * settings change applies to the next popup; the executable names and the
-   * notification style were fixed when the plugin was activated.
+   * Live option source. `soundEnabled` is read per delivery, so a settings
+   * change applies to the next popup; the executable name and the notification
+   * style were fixed when the plugin was activated.
    */
   options: OptionSource
   icons: IconSet
@@ -101,10 +101,9 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   const { backend, options, icons, cues, cueSounds, record, presence, connector } = deps
   /** Values that only change when the plugin is remounted. */
   const initial = options.current()
-  /** The configured executable and player names, passed through per call. */
+  /** The configured executable name, passed through per call. */
   const backendOptions: BackendOptions = {
     command: initial.command,
-    player: initial.player,
   }
   /** True while a cue plays, so two simultaneous turns cannot overlap into noise. */
   let sounding = false
@@ -136,11 +135,16 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     }
     const file = cueFor(cues, key)
     if (file === '') return
+    const play = backend.playCue
+    if (play === undefined) {
+      record('sound-unsupported', { file })
+      return
+    }
     let pending: Promise<DeliveryResult>
     try {
-      // The cue volume is live: the settings page may have changed it since the
-      // previous popup.
-      pending = backend.playCue(file, options.current().volume, backendOptions)
+      // Sound follows the platform's output volume; the plugin only picks the
+      // file.
+      pending = play(file, backendOptions)
     } catch (error) {
       record('sound-spawn-failed', { file, error: String(error) })
       return
@@ -223,7 +227,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   }
 
   /**
-   * Hand one composed notification to the backend and the player.
+   * Hand one composed notification to the backend.
    *
    * @param notification - `{ title, body, sound }` from `composeNotification`.
    * @param withSound - whether this delivery plays a cue.
@@ -231,6 +235,10 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
   const send = (notification: ComposedNotification, withSound: boolean): void => {
     if (!initial.enabled) return
     const carriesSound = backend.soundInNotification === true
+    // The mute switch is live and applies to both delivery paths: a carrying
+    // backend must stop naming a sound, not only stop spawning a player.
+    const soundOn = options.current().soundEnabled
+    const wantsSound = withSound && soundOn
     const icon = iconFor(icons, notification.sound)
     // Titles arrive composed, but the tool's own value is not guaranteed to be
     // flattened, so the title is cleaned once more here.
@@ -243,9 +251,10 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       // The value comes from the profile; the platform's own tool validates it.
       urgency: initial.urgency as NotificationRequest['urgency'],
       timeoutMs: initial.timeoutMs,
-      cue: notification.sound,
-      withSound,
-      soundName: carriesSound && withSound ? soundNameFor(notification.sound) : '',
+      cue: wantsSound ? notification.sound : null,
+      withSound: wantsSound,
+      soundName: carriesSound && wantsSound ? soundNameFor(notification.sound) : '',
+      cueFile: carriesSound && wantsSound ? cueFor(cues, notification.sound) : '',
     }
     // The extra channel goes out on its own: a backend that cannot spawn, or a
     // Feishu call that fails, must not silence the other path.
@@ -259,6 +268,9 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     }
     // A sound-carrying backend already handed the cue to the platform; playing
     // afplay here too would double the sound and bypass Focus.
+    if (carriesSound && withSound && !soundOn) {
+      record('sound-skipped', { reason: 'muted', cue: notification.sound })
+    }
     if (withSound && !carriesSound) playCueIfAllowed(notification.sound)
     void pending.then((result) => {
       // A null code is a backend that reported a spawn failure (macOS and

@@ -13,10 +13,9 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | `pnpm install` | Installs the only development dependency (TypeScript and `@types/node`) |
 | `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/` (the Host plus a single-file client; the build concatenates the `src/client/` modules, injects the generic text resolver and removes the intermediates) |
 | `pnpm run typecheck` | The two tsc passes with `--noEmit`, writing no `dist/` (the injection script is not run) |
-| `pnpm test` | Runs `build` first, then `node --test "test/*.test.js"`; currently **all 234 pass** |
+| `pnpm test` | Runs `build` first, then `node --test "test/*.test.js"`; currently **all 227 pass** |
 | `node --test "test/*.test.js"` | Runs the tests directly when `dist/` is already built (`platform.test.js` imports `src/*.ts` directly) |
 | `pnpm run sounds` / `pnpm run icons` | Regenerates the sound/icon assets with `python3 tools/make-*.py` |
-| `pnpm run macos-helper` | Rebuilds the macOS notification helper with `bash src/macos/helper/build.sh` (macOS + command line tools); the output `src/macos/bin/dsh-attentive-notify` is committed |
 | `pnpm pack --dry-run --json` | Packing self-check that writes no tarball; runs the `prepack` build first |
 
 `test/platform.test.js` uses a direct `import ../src/platform/*.ts` and relies on Node's type stripping; before Node 22.18 this needs an explicit `--experimental-strip-types`, while Node 22.18 and newer enable it by default.
@@ -27,10 +26,10 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | --- | --- | --- | --- |
 | `plugin.test.js` | 75 | Host end to end: turns, plan A, presence, live configuration, Feishu wiring, settings-page policy, lifecycle | A fake Cordis `ctx` (recording listeners/disposers); an in-memory fake desktop backend that records the popup and the cue instead of spawning them; `liveRef` standing in for volatile; an async generator faking `sessionStatus`; fake `settings`/`clientModules`/`Connector` |
 | `client.test.js` | 44 | The heartbeat store, the per-second mark, the four panel groups, settings writes, connector gating, teardown | Fake `window`/`document`/`__ModuleLoader__`; fake `Date.now`/`setInterval`; a fake React render tree; three `settings` modes; a fake `connectorAccounts` stream |
-| `platform.test.js` | 41 | macOS/Windows pure argv and script construction, the Linux/macOS/Windows spawn paths (including the macOS helper argv and helper/osascript dispatch), dispose | `mkdtempSync` writes a `/bin/sh` fake executable; `createDarwinBackend({ osascript, afplay, helperPath })` points at it; never touches the real desktop |
+| `platform.test.js` | 35 | macOS/Windows pure argv and script construction, the Linux `notify-send` argv with its `sound-file` hint, the macOS AppleScript with its sound name, the Linux/macOS/Windows spawn paths, dispose | `mkdtempSync` writes a `/bin/sh` fake executable; `createDarwinBackend({ osascript })` points at it; never touches the real desktop |
 | `connector.test.js` | 24 | Feishu CLI discovery, `auth status` parsing, argv, text truncation, probe caching/concurrency, send failures, dispose | Injects `run`/`resolveCli`/`cli`; fakes an `@larksuite/cli` package and a fake CLI in a temporary directory |
 | `i18n.test.js` | 16 | Language normalization, precedence, `localizeText`, preference probe order, the 1-second cache | Fake `clientModules`/`settings` objects; DSH is not needed |
-| `notify.test.js` | 34 | Pure functions: `resolveOptions`, volatile dereferencing, text, the plan/two slots, assets, `LEVELS`, guidance, bilingual copy | No I/O; scans `icons/` and `sounds/` in the real package directory |
+| `notify.test.js` | 33 | Pure functions: `resolveOptions`, volatile dereferencing, text, the plan/two slots, assets, `LEVELS`, guidance, bilingual copy | No I/O; scans `icons/` and `sounds/` in the real package directory |
 
 **How DSH is faked**: the `ctx` in `plugin.test.js` implements `effect`/`on`/`get`/`inject`/`tools`/`agents`/`systemPrompt`; `inject(['settings'], cb)` does not call `cb` when the service is missing, matching Cordis's "child stays pending". `activate(ctx, config, { connector, backend })` lets a test replace the Feishu channel and the desktop backend; the harness injects a fake backend by default, so no test builds this machine's real backend. Everything else (options, presence, turn, delivery) keeps the real Host wiring.
 
@@ -49,7 +48,7 @@ Requires Node ≥ 22 (`engines.node` in `package.json`) and pnpm. The tests do n
 | `test/notify.test.js` | Default value, resolution and volatile reference assertions |
 | `test/plugin.test.js` | An end-to-end assertion that the change applies to the next notification |
 | `test/client.test.js` | Control presence, value writes, disabled conditions |
-| `docs/configuration.md` | Add a row to the 35-setting table; keep the volatile/panel counts in sync |
+| `docs/configuration.md` | Add a row to the 33-setting table; keep the volatile/panel counts in sync |
 
 ### Adding a piece of copy
 
@@ -108,7 +107,7 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 
 - **The release sequence is PR → merge → npm publish**: open the pull request, merge it formally into `main`, then publish the merged version with `pnpm publish`. Do not publish from an unmerged branch; when the version in `package.json` is already on the registry, bump it in the pull request, and verify the published version (`npm view dsh-attentive@<version> version`) before considering the release done.
 - **`dist/` is not in git**: build output ships only with the npm package. A profile installed by symlink from this repository must run `pnpm run build` first; both `prepack` and `prepublishOnly` rebuild before packing/publishing.
-- `pnpm pack --dry-run --json` currently reports **92 files**: 42 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, the copied `i18n.types.d.ts`, `platform/*`, `connectors/*`) plus 50 non-dist files (`LICENSE`, `package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, 2 `tools/*.py`, and 7 `src/macos/*` files: the prebuilt `bin/dsh-attentive-notify`, five `helper/*` sources and `NOTICE`). The number changes when a source file or a document is added, so re-check it before releasing.
+- `pnpm pack --dry-run --json` currently reports **85 files**: 42 in `dist/` (`client.js`, the `.js`/`.d.ts` of each Host module, the copied `i18n.types.d.ts`, `platform/*`, `connectors/*`) plus 43 non-dist files (`LICENSE`, `package.json`, `index.js`, `cordis.patch.yml`, `README.md` with its `.zh.md` and `.i18n.yaml` siblings, `icon.svg`, 18 `docs/*` files — six guides, each shipped as `.md`, `.zh.md` and `.i18n.yaml` —, 2 `locale/*.json`, 3 `icons/*.png`, 10 `sounds/*`, and 2 `tools/*.py`). The number changes when a source file or a document is added, so re-check it before releasing.
 - Publish with `pnpm publish` (run `pnpm login` first the first time); to look at the artifact first, use `pnpm pack --pack-destination /tmp`.
 - `engines.dsh: ^0.2.0` is checked by DSH's `plugin-compatibility.ts` with `semver.satisfies(runtime, range, { includePrerelease: true })`; the current `0.2.3-alpha.3` therefore passes, while ordinary semver rules (without prerelease) would judge it unsatisfied. Think through whether prereleases must be supported before changing this range.
 - `engines.node >= 22`; `dsh.bundle.platforms` decides which platforms this bundle may be installed on; `dsh.client.platform = web` decides that the browser half loads.
@@ -126,6 +125,5 @@ Changing the titles in the README/`docs/*` and the npm keywords at the same time
 - **The suite must stay a dry run**: the default harness injects an in-memory backend. A test that lets `activate` build the real platform backend pops a real notification and plays a real sound on macOS/Windows, and its cue path (`.ogg` vs `.wav`) becomes platform-dependent; pass `{ backend }` when a test needs to script a failure.
 - **`node --test` takes glob patterns, not directories**: `node --test test/` treats `test/` as a module path and fails with `MODULE_NOT_FOUND` on Node 22 and newer; write the quoted pattern `node --test "test/*.test.js"` (the quotes also keep it working on Windows, where the shell expands nothing).
 - **Tests must not name a system command**: `/bin/true` and `/bin/false` exist on Linux but not on macOS, which keeps them in `/usr/bin`; build a fake executable under `SCRATCH` or a temp directory instead, the way `platform.test.js` does.
-- **Changing `src/macos/helper/*` means rebuilding and committing the binary**: run `pnpm run macos-helper`; never edit `src/macos/bin/dsh-attentive-notify` by hand. A missing helper is a silent fallback — tests and runs still work, but the macOS backend uses `osascript` + `afplay` and loses custom icons and the named notification sound.
 
 Previous: `docs/configuration.md`; for the overview, read `docs/architecture.md`.
