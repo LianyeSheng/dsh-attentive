@@ -1,6 +1,6 @@
 /**
  * Cue assets: which sound each outcome plays, and how a configured value
- * becomes a file the current platform can actually play.
+ * becomes a file the current platform can use.
  *
  * Every outcome has its own cue key, and the key does double duty: it selects
  * the icon as well as the sound, and it travels inside the composed
@@ -8,15 +8,20 @@
  * is a path relative to the plugin package (so `sounds/bounce.ogg` works from
  * any working directory), an absolute path, or `~/...`; a missing file disables
  * that cue instead of failing the delivery.
+ *
+ * Resolving a file is platform-neutral; installing one where a platform can
+ * name it is not, so that half lives with the platform that needs it
+ * (`platform/darwin/sounds.ts`).
  */
 
 import { existsSync } from 'node:fs'
-import { copyFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import type { Options } from './config.ts'
-import type { CueFormat } from './platform/types.ts'
+import type { CueFiles, CueFormat } from './platform/types.ts'
+
+export type { CueFiles } from './platform/types.ts'
 
 /**
  * The cue key of one outcome.
@@ -25,70 +30,6 @@ import type { CueFormat } from './platform/types.ts'
  * so the three keys are the plugin's whole vocabulary of "what happened".
  */
 export type Cue = 'completed' | 'error' | 'attention'
-
-/** One resolved cue file per outcome; an empty string means "play nothing". */
-export interface CueFiles {
-  completed: string
-  error: string
-  attention: string
-}
-
-/** Sound names a backend that carries the cue in the notification can play. */
-export interface CueSoundNames {
-  completed: string
-  attention: string
-  error: string
-}
-
-/** System sounds used when a custom file cannot be installed for notification playback. */
-export const SYSTEM_SOUND_FALLBACKS: CueSoundNames = {
-  completed: 'Glass',
-  attention: 'Ping',
-  error: 'Basso',
-}
-
-/** Formats NSSound (and therefore a notification sound name) can decode. */
-const NOTIFICATION_SOUND_EXTENSIONS = ['.wav', '.aiff', '.aif', '.mp3', '.m4a']
-
-/**
- * Install the three cue files into the user's sound library so a notification
- * can name them.
- *
- * macOS plays a notification's sound by name from `~/Library/Sounds`; it cannot
- * take an arbitrary file path. Installing the shipped cues there keeps the
- * custom timbre while leaving Focus to the system. A cue that
- * is empty means "silent"; a file the system cannot decode, or a failed copy,
- * becomes the matching system sound instead.
- *
- * @param cues - the three resolved cue files.
- * @param soundsDir - destination sound library; defaults to `~/Library/Sounds`.
- * @returns one playable sound name per outcome, or `''` for silence.
- */
-export function installNotificationSounds(
-  cues: CueFiles,
-  soundsDir: string = join(homedir(), 'Library', 'Sounds'),
-): CueSoundNames {
-  const names: CueSoundNames = { completed: '', attention: '', error: '' }
-  for (const key of ['completed', 'attention', 'error'] as const) {
-    const file = cues[key]
-    if (file === '') continue
-    const lower = file.toLowerCase()
-    const extension = NOTIFICATION_SOUND_EXTENSIONS.find((candidate) => lower.endsWith(candidate))
-    if (extension === undefined) {
-      names[key] = SYSTEM_SOUND_FALLBACKS[key]
-      continue
-    }
-    const name = `dsh-attentive-${key}`
-    try {
-      mkdirSync(soundsDir, { recursive: true })
-      copyFileSync(file, join(soundsDir, `${name}${extension}`))
-      names[key] = name
-    } catch {
-      names[key] = SYSTEM_SOUND_FALLBACKS[key]
-    }
-  }
-  return names
-}
 
 /**
  * Resolve a configured sound to a playable file.

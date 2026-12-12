@@ -17,11 +17,10 @@ import { appendFile } from 'node:fs/promises'
 
 import type { OptionSource } from './config.ts'
 import { connectorText, FEISHU_CONNECTOR } from './connectors/feishu.ts'
-import { cueFor, type CueFiles, type CueSoundNames } from './cues.ts'
-import { iconFor, type IconSet } from './icons.ts'
+import { cueFor } from './cues.ts'
 import type { ComposedNotification } from './notify.ts'
 import type {
-  BackendOptions, DeliveryResult, DesktopBackend, NotificationRequest,
+  BackendOptions, CueFiles, CueSounds, DeliveryResult, DesktopBackend, IconResolver, NotificationRequest,
 } from './platform/types.ts'
 import type { Presence } from './presence.ts'
 import { plainText } from './text.ts'
@@ -54,13 +53,17 @@ export interface DeliveryDeps {
    * style were fixed when the plugin was activated.
    */
   options: OptionSource
-  icons: IconSet
+  /**
+   * Pre-resolved icons for a platform that can show one; undefined for macOS
+   * and Windows, which show no custom icon.
+   */
+  icons?: IconResolver
   cues: CueFiles
   /**
    * Installed sound names for a backend that carries the cue in the
    * notification; undefined for every other backend.
    */
-  cueSounds?: CueSoundNames
+  cueSounds?: CueSounds
   record: Recorder
   presence: Presence
   /**
@@ -239,7 +242,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     // backend must stop naming a sound, not only stop spawning a player.
     const soundOn = options.current().soundEnabled
     const wantsSound = withSound && soundOn
-    const icon = iconFor(icons, notification.sound)
+    const icon = icons?.for(notification.sound) ?? ''
     // Titles arrive composed, but the tool's own value is not guaranteed to be
     // flattened, so the title is cleaned once more here.
     const message = { title: plainText(notification.title), body: notification.body }
@@ -267,7 +270,7 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       return
     }
     // A sound-carrying backend already handed the cue to the platform; playing
-    // afplay here too would double the sound and bypass Focus.
+    // it here too would double the sound and bypass Focus.
     if (carriesSound && withSound && !soundOn) {
       record('sound-skipped', { reason: 'muted', cue: notification.sound })
     }

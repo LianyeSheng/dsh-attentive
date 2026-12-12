@@ -8,7 +8,7 @@
 
 ## 跨模块契约
 
-- **依赖方向是单向的**：`index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/icons/config` → `platform/*` → `run.ts`；`delivery` 另外依赖 `connectors/feishu.ts` 的 `connectorText`。`turn` 不 import `delivery` 的实现，只接收一个 `Notify` 函数；`delivery` 也不 import `turn`。
+- **依赖方向是单向的**：`index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/config` → `platform/types.ts` → `platform/<id>` → `run.ts`；`delivery` 另外依赖 `connectors/feishu.ts` 的 `connectorText`。`turn` 不 import `delivery` 的实现，只接收一个 `Notify` 函数；`delivery` 也不 import `turn`。
 - **一个桌面出口**：所有 popup 与音效只经过 `delivery.notify`；`turn.ts`、`tool.ts`、`presence.ts` 都不 spawn、不碰 `node:child_process`。飞书是 `delivery.send` 内部触发的附加出口，同样不在回合逻辑里。测试因此可以用一个 `Notify` 假函数替换整条桌面投递链，再用一个假 `Connector` 观察附加通道。
 - **一次决策一个快照**：`turn/end`、`observeApproval`、`observeQuestion` 和 `delivery` 的每次投递都调用 `options.current()`；volatile 字段的“最新值”只在这类快照里出现，不存在跨决策的缓存。
 - **键的约定**：队列、`announcedAt`、`lastSeen` 用 `String(session.id)`；`turns` 状态用 Host 传入的 Session 对象；`notify` 入队用 `exec.agent.id`。这三者在运行时通常是同一个 id，但写入点不同。
@@ -97,15 +97,15 @@
   - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`。
   - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`。
   - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`。
-  - `Delivery { notify; dispose() }`、`createDelivery(deps)`、`createRecorder(file): Recorder`；`deps.connector?: Connector`。
+  - `Delivery { notify; dispose() }`、`createDelivery(deps)`、`createRecorder(file): Recorder`；`deps.icons?: IconResolver` 与 `deps.cueSounds?: CueSounds`（由平台钩子给出，平台没有图标或具名 cue 时缺省），`deps.connector?: Connector`。
 - **关键不变式**：
   - `notify` 在 `initial.enabled === false` 或 `notification === null` 时直接返回；`enabled` 是创建时快照。
   - presence 门禁只在“有 session 且 `ignorePresence !== true`”时执行；被拦下记 `presence-watching`。`ignorePresence` 只由 `turn.ts` 对 `autoOutcome` 传入。
   - presence 之后，`notify` 直接把通知交给 `send`；presence 与投递之间没有别的门禁。
-  - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由 `notification.sound` 选；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
+  - `send` 用 `plainText` 再清一次标题，正文原样（compose 已拍平）；icon 由后端的 `IconResolver` 按 `notification.sound` 给出（平台不显示图标时为空串）；`appName`、`urgency`、`timeoutMs` 用创建时快照。随后先调 `sendViaConnector(message)`，再 spawn 桌面通知；连接器不等待、不影响桌面路径。
   - `sendViaConnector` 每投递现读 `feishuSend` 与 `feishuTarget`；`feishuSend` 为假直接返回，`connector` 缺失记 `connector-skipped / connector not wired`。文本由 `connectorText(title, body)` 生成；连接器 Promise 的 `ok/unsupported/失败/reject` 分别记 `connector-sent`/`connector-skipped`/`connector-failed`，从不让异常逃出。
   - cue 与通知在未开启 `soundInNotification` 的后端上并行：先 spawn 通知，再（默认）`playCueIfAllowed(notification.sound)`；这道门现读 `soundEnabled`，关闭时记 `sound-skipped / muted`。`sounding` 为真时记 `sound-skipped / busy`，保证两个同时结束的回合不叠音。
-  - `backend.soundInNotification` 为真时，cue 随通知发出：请求里带 `cue`、`withSound`、`soundName`（来自 `deps.cueSounds`），不再调 `playCueIfAllowed`；Focus 由 macOS 自己施加到通知及其声音上。
+  - `backend.soundInNotification` 为真时，cue 随通知发出：请求里带 `cue`、`withSound`、`soundName`（来自 `deps.cueSounds`，激活时由 `backend.installCues` 给出），不再调 `playCueIfAllowed`；Focus 由 macOS 自己施加到通知及其声音上。
   - 日志事件名是外部契约：`sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/connector-sent/connector-skipped/connector-failed`。
   - 通知结果里 `code === undefined` 被当作“平台根本没跑起来”，记 `failed`；其它情况（包括非 0）记 `sent`，`code/signal/stderr` 原样记录。注意三个平台的 `delivered` 细节不同：Linux 在 spawn 失败时省略 `code`，macOS/Windows 会带 `code: null`，所以后两者 spawn 失败会落成 `sent`（`code: null`）——这是日志读法上需要知道的实际行为。
 - **失败模式**：`backend.notify` 同步抛错 → `spawn-failed`；Promise 拒绝 → `failed`；cue 的 spawn/播放失败只影响声音；连接器不可用只记一行 `connector-skipped`，不会因此重发或静音桌面通知；日志文件不可写时 `appendFile(...).catch(() => {})` 静默吞掉。
@@ -164,7 +164,7 @@
   - `composeNotification` 逐槽覆盖：override 的空串/缺省保留默认；标题再截 120；正文只拍平不截断（lead 的 500 字上限在工具里）；cue 优先级 `cue ?? planned?.sound ?? null`。
   - 计划标题绝不为空：为空时用 `FALLBACK_TITLE`（`'DSH'`）。
   - `LEVELS` 与资产的对应关系：`success → completed → icons/ok.png + sounds/bounce.ogg`；`info`/`warning → attention → icons/attention.png + sounds/spring.ogg`；`error → error → icons/error.png + sounds/fail.ogg`。未知 cue 走完成图标且不播放。
-- **失败模式**：未知 cue 不会被当成错误：`iconFor` 回退到完成图标，`cueFor` 返回空串所以不播放；`composeNotification(null, {}, null)` 得到 `{title:'DSH', body:'', sound:null}`。兜底分支不会走到这里（步骤 8 已排除 `plan === null`），但 queued 分支可能：`autoOutcome` 且结果开关关闭时 `plan` 为 `null`，标题/正文仍可由 lead 的槽位或 `FALLBACK_TITLE` 组成。
+- **失败模式**：未知 cue 不会被当成错误：平台的图标解析器回退到完成图标，`cueFor` 返回空串所以不播放；`composeNotification(null, {}, null)` 得到 `{title:'DSH', body:'', sound:null}`。兜底分支不会走到这里（步骤 8 已排除 `plan === null`），但 queued 分支可能：`autoOutcome` 且结果开关关闭时 `plan` 为 `null`，标题/正文仍可由 lead 的槽位或 `FALLBACK_TITLE` 组成。
 - **被测在哪**：`test/notify.test.js` 的计划/双语/槽位/长度/资产/`LEVELS` 用例；`test/plugin.test.js` 的端到端文案断言。
 
 ## `i18n.types.d.ts`、`i18n.ts` 与 `language.ts`
@@ -191,18 +191,17 @@
 - **失败模式**：graph/settings 缺失、形状不对、`describe()` 抛错都当作“这一步没有答案”，继续下一步；所有探测失败时用环境变量，再不行用英文。`LocalizedText` 表的必填行都有中英两份，缺字段是编译错误，而不是少一条弹窗。
 - **被测在哪**：`test/i18n.test.js`（归一化、优先级、`localizeText`、探测顺序、缓存）；`test/notify.test.js` 的文案完整性与中英措辞；`test/plugin.test.js` 的语言切换与 `auto` 跟随；`test/client.test.js` 的面板文案随语言切换。
 
-## `cues.ts` 与 `icons.ts`
+## `cues.ts`
 
-- **职责**：把配置里的音效/图标值解析成当前平台可用的绝对路径或主题名；把 cue key 映射到文件和图标。
-- **对外接口**：`Cue`、`CueFiles`、`resolveSound(sound, packageDir)`、`resolveCueFiles(options, packageDir, format)`、`cueFor(cues, cue)`；`IconSet`、`resolveIcon(icon, packageDir?, dataHome?)`、`resolveIcons(options, packageDir)`、`iconFor(icons, cue)`。
+- **职责**：把配置里的音效值解析成当前平台可用的绝对路径，并把 cue key 映射到文件。把 cue 安装到平台能按名字引用的地方属于平台特化，放在 `platform/darwin/sounds.ts`；freedesktop 图标解析放在 `platform/linux/icons.ts`。
+- **对外接口**：`Cue`、`CueFiles`、`resolveSound(sound, packageDir)`、`resolveCueFiles(options, packageDir, format)`、`cueFor(cues, cue)`。
 - **关键不变式**：
-  - 路径规则：`~/...` 展开到 home；以 `/` 开头原样；其余相对插件包目录；只有 `existsSync` 为真才返回路径，否则音效为 `''`、图标为 `''`。
+  - 路径规则：`~/...` 展开到 home；以 `/` 开头原样；其余相对插件包目录；只有 `existsSync` 为真才返回路径，否则音效为 `''`。
   - `cueFormat === 'wav'` 时，把 `.ogg` 替换成同名 `.wav`，存在才用；否则保留原文件。
   - `resolveCueFiles`：`error` 文件缺失时回退 `attention`；完成音效缺失就是静音。
-  - `resolveIcon` 对不含 `/` 的值当图标主题名：在 `$XDG_DATA_HOME` 或 `~/.local/share` 的 `icons/hicolor/<size>/apps/<name>.png` 中从大到小找；都找不到就原样返回主题名（让通知守护进程去解析）。
-  - 图标集以完成图标兜底；`iconFor` 对未知 cue 返回完成图标；`cueFor` 对未知 cue 返回 `''`。
-- **失败模式**：文件缺失只会让该音效/图标失效，不影响弹窗；`readdirSync` 失败时把主题名原样交出去；配置为空格视为空。
-- **被测在哪**：`test/notify.test.js` 的路径/主题名/默认资产用例；`test/platform.test.js` 覆盖 `cueFormat` 与 `.wav` 选择。
+  - `cueFor` 对未知 cue 返回 `''`。
+- **失败模式**：文件缺失只会让该音效失效，不影响弹窗；配置为空格视为空。
+- **被测在哪**：`test/notify.test.js` 的路径/默认资产用例；`test/platform.test.js` 覆盖 `cueFormat` 与 `.wav` 选择；macOS 的安装逻辑 `installNotificationSounds` 在 `test/notify.test.js` 里通过 `dist/platform/darwin/sounds.js` 覆盖。
 
 ## `text.ts`
 
@@ -287,6 +286,6 @@
 
 ## 半边指针
 
-`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与四组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/*` 是跨平台后端，其契约、`run()` 公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
+`src/client.ts` 是浏览器半边的入口；`src/client/core/*` 放 presence store、panel store/model、连接器与值工具，`src/client/ui/*` 放面板文案、样式、控件与四组 section。构建把这些模块拼成单个 `dist/client.js`，只从 `i18n.ts` 注入通用取词器；单文件构建、store 契约和写入协议见 `docs/client.md`。`src/platform/` 是跨平台后端：`types.ts` 是契约，`index.ts` 负责分派，`run.ts` 与 `executable.ts` 是共享助手，`linux/`、`darwin/`、`win32/` 各放一个平台的后端与特化；契约、公共逻辑和加新平台的步骤见 `docs/platform.md`。`src/connectors/feishu.ts` 只服务 Host 的附加通道，浏览器侧只通过面板开关和账号流参与。
 
 下一份：`docs/platform.md` 讲三个平台后端的命令、参数与扩展方式。

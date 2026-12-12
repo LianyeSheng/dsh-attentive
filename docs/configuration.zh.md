@@ -23,7 +23,7 @@
 | `notifyOnAttention` | `true` | `blocked`/`max-tokens`、审批、提问是否通知；置 false 时审批/提问也不消费队列 | 是 | 可 |
 | `notifyOnAborted` | `false` | 手动中断（`aborted`）是否通知；该 outcome 的正文为空 | 是 | 可 |
 | `leadOnly` | `true` | 只允许 lead 通知：成员回合跳过、工具从成员工具栏摘除、guard 拦截 | 否 | 不可 |
-| `command` | `notify-send` | 仅 Linux：通知可执行文件（名字或绝对路径，不接受参数） | 否 | 不可 |
+| `command` | `''` | 仅 Linux：通知可执行文件（名字或绝对路径，不接受参数）。空 = 用后端自己的 `notify-send` | 否 | 不可 |
 | `appName` | `DeepSeek Harness` | 应用名；Linux `-a`，macOS `subtitle`，Windows 忽略 | 否 | 不可 |
 | `urgency` | `normal` | 仅 Linux：`low`/`normal`/`critical`，原样交给 `notify-send -u` | 否 | 不可 |
 | `timeoutMs` | `8000` | Linux `-t` 的毫秒数；Windows 只用于托盘气泡；macOS 忽略 | 否 | 不可 |

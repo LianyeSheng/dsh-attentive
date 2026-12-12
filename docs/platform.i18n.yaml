@@ -6,29 +6,29 @@
 # After editing either side, re-record the pair:
 #   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
 /cross-platform-backends:
-  en: 2173889f19ec9fba
-  zh: 4d75f7b6e7092658
+  en: ab2e9750900b81fa
+  zh: e2763c17591c5d46
 /cross-platform-backends/1-the-desktopbackend-contract:
-  en: 941d4c6c295abc45
-  zh: a1c33fa309b20bfe
+  en: a7bfcb8b8d1acbfc
+  zh: 66d04f85608e0210
 /cross-platform-backends/2-run-and-killall:
-  en: 08f8fb913770458d
-  zh: fe840af92c2053bd
+  en: 03e9ab0a93ab0279
+  zh: 1cbf6903c91ed859
 /cross-platform-backends/3-how-one-delivery-unfolds-in-the-platform-layer:
   en: 40077bf7754a9435
   zh: 42a2465f53f3bd21
 /cross-platform-backends/4-linux:
-  en: d58ddd7305e125d8
-  zh: 28cfe0a3adf2eb72
+  en: 15faac6a47542471
+  zh: ec223a5170246796
 /cross-platform-backends/5-macos:
-  en: 14e061291902824c
-  zh: 358ff44342c65c27
+  en: 595de9e493ef632a
+  zh: 37b5857d80ce273e
 /cross-platform-backends/6-windows:
-  en: 1764db5beeeef5bb
-  zh: d8283dfa02dcd756
+  en: f0e590997fe89b41
+  zh: 991dc8991709a2ad
 /cross-platform-backends/7-adding-a-fourth-platform:
-  en: 9ad6f9da936741a9
-  zh: 0284bbf42c6dceef
+  en: 5daadce29bd47f2e
+  zh: e298b53eb5ef0665
 /cross-platform-backends/8-platform-capability-matrix:
   en: a20b3a233847d390
   zh: 02f981189c6d8744

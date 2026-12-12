@@ -11,14 +11,14 @@
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm install` | 安装唯一的开发依赖（TypeScript 与 `@types/node`） |
-| `pnpm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/`（Host + 单文件 client；构建拼接 `src/client/` 模块、注入通用取词器并清理中间产物） |
+| `pnpm run build` | `pnpm run clean && tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client-bundle.mjs` → `dist/`（Host + 单文件 client；`clean` 先删旧产物，避免移动或删除过的模块残留在发布包里，然后构建拼接 `src/client/` 模块、注入通用取词器并清理中间产物） |
 | `pnpm run typecheck` | 两次 tsc 各加 `--noEmit`，不写 `dist/`（不跑注入脚本） |
-| `pnpm test` | 先 `build`，再 `node --test "test/*.test.js"`；当前 **227 项全过** |
+| `pnpm test` | 先 `build`，再 `node --test "test/*.test.js"`；当前 **228 项全过** |
 | `node --test "test/*.test.js"` | `dist/` 已构建时直接跑测试（`platform.test.js` 直接 import `src/*.ts`） |
 | `pnpm run sounds` / `pnpm run icons` | 用 `python3 tools/make-*.py` 重新生成音效/图标资产 |
 | `pnpm pack --dry-run --json` | 打包自查，不写 tarball；会先跑 `prepack` 的 build |
 
-`test/platform.test.js` 直接 `import ../src/platform/*.ts`，依赖 Node 的类型剥离；Node 22.18 之前需要显式 `--experimental-strip-types`，Node 22.18 起默认开启。
+`test/platform.test.js` 直接 import `src/platform/**/*.ts`，依赖 Node 的类型剥离；Node 22.18 之前需要显式 `--experimental-strip-types`，Node 22.18 起默认开启。
 
 ## 2. 测试策略
 
@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | `plugin.test.js` | 75 | Host 端到端：回合、方案 A、presence、实时配置、飞书接线、设置页策略、生命周期 | 假 Cordis `ctx`（记录 listeners/disposers）；内存版假桌面后端只记录通知与 cue、不 spawn；`liveRef` 模拟 volatile；异步 generator 假 `sessionStatus`；假 `settings`/`clientModules`/`Connector` |
 | `client.test.js` | 44 | 心跳 store、每秒 mark、四组面板、settings 写入、连接器门控、teardown | 假 `window`/`document`/`__ModuleLoader__`；假 `Date.now`/`setInterval`；假 React 渲染树；`settings` 三种模式；假 `connectorAccounts` 流 |
-| `platform.test.js` | 35 | macOS/Windows 纯 argv/脚本构造、Linux `notify-send` 及其 `sound-file` hint 的 argv、macOS AppleScript 的 sound name、Linux/macOS/Windows 的真实 spawn 路径、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript })` 指过去；不碰真实桌面 |
+| `platform.test.js` | 36 | macOS/Windows 纯 argv/脚本构造、Linux `notify-send` 及其 `sound-file` hint 的 argv、macOS AppleScript 的 sound name、可执行文件名助手、Linux/macOS/Windows 的真实 spawn 路径、dispose | `mkdtempSync` 写 `/bin/sh` 假可执行文件；`createDarwinBackend({ osascript })` 指过去；不碰真实桌面 |
 | `connector.test.js` | 24 | 飞书 CLI 发现、`auth status` 解析、argv、文本截断、probe 缓存/并发、send 失败、dispose | 注入 `run`/`resolveCli`/`cli`；用临时目录造假 `@larksuite/cli` 包与假 CLI |
 | `notify.test.js` | 33 | 纯函数：`resolveOptions`、volatile 解引用、文本、计划/两槽、资产、`LEVELS`、指导语、双语文案 | 无 I/O；扫描真实包目录里的 `icons/`、`sounds/` |
 | `i18n.test.js` | 16 | 语言归一化、优先级、`localizeText`、偏好探针顺序、1 秒缓存 | 假 `clientModules`/`settings` 对象；不需要 DSH |
@@ -76,9 +76,9 @@
 | 步骤 | 文件 |
 | --- | --- |
 | 1 | `src/platform/types.ts`：`PlatformId` 加成员；需要新参数时扩 `BackendOptions` |
-| 2 | `src/platform/<id>.ts`：`createXBackend` 实现 `DesktopBackend`，纯构造函数导出；复用 `run`/`killAll` |
+| 2 | `src/platform/<id>/index.ts`：`createXBackend` 实现 `DesktopBackend`，纯构造函数导出；argv/脚本构造放同目录的兄弟文件；复用 `run`/`killAll` |
 | 3 | `src/platform/index.ts`：导出并加 `createBackend` 的 `case`（未知平台仍回退 Linux） |
-| 4 | `src/cues.ts`：决定 `cueFormat` 与 `.wav` 兄弟文件；`src/icons.ts`：不支持自定义图标就忽略 `icon` |
+| 4 | 后端自己设置 `cueFormat`；平台按名字引用 cue 时实现 `installCues`（参照 `darwin/sounds.ts`），能显示自定义图标时实现 `prepareIcons`（参照 `linux/icons.ts`）。不要在后端之上加平台分支 |
 | 5 | `package.json`：`dsh.bundle.platforms` 加平台名；`test/platform.test.js` 加假可执行文件测试 |
 | 6 | `docs/platform.md` + `docs/configuration.md` 的平台列 |
 
@@ -107,7 +107,7 @@
 
 - **发布顺序是 PR → 合并 → npm 发布**：先发起 pull request，正式合并进 `main`，再用 `pnpm publish` 发布合并后的版本。不要从未合并的分支发布；如果 `package.json` 里的版本已在 registry 上，就在 PR 里先升版本，并在发布后用 `npm view dsh-attentive@<version> version` 核验，才算发布完成。
 - **`dist/` 不进 git**：构建产物只随 npm 包发布。仓库软链安装的 profile 必须先 `pnpm run build`；`prepack` 与 `prepublishOnly` 都会在打包/发布前重建。
-- `pnpm pack --dry-run --json` 当前是 **85 个文件**：`dist/` 42 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、`platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
+- `pnpm pack --dry-run --json` 当前是 **95 个文件**：`dist/` 52 个（`client.js`、Host 各模块的 `.js`/`.d.ts`、复制的 `i18n.types.d.ts`、含三个平台目录的 `platform/*`、`connectors/*`）+ 43 个非 dist 文件（`LICENSE`、`package.json`、`index.js`、`cordis.patch.yml`、`README.md` 及其 `.zh.md`、`.i18n.yaml` 对侧、`icon.svg`、`docs/*` 18 个（六篇文档各含 `.md`、`.zh.md`、`.i18n.yaml`）、`locale/*.json` 2、`icons/*.png` 3、`sounds/*` 10、`tools/*.py` 2）。新增源文件或文档后这个数字会变，发布前重新核对。
 - 发布：`pnpm publish`（第一次先 `pnpm login`）；想先看产物用 `pnpm pack --pack-destination /tmp`。
 - `engines.dsh` 由 DSH 的 `plugin-compatibility.ts` 用 `semver.satisfies(runtime, range, { includePrerelease: true })` 检查：普通 semver 规则会把 prerelease 判为不满足，范围里必须显式写出带 prerelease 的下界。当前声明是 `^0.2.0 || ^0.3.0-rc.1`——插件只使用 0.2 与 0.3 共有的 Host 表面，没有版本相关代码，所以两个 minor 都保留；并集会同时接受旧的 0.2 profile 和 0.3 的 release candidate。`dsh-version.json` 的 `synced` 记录最近验证过的版本，`minimum` 记录仍支持的最旧版本。一旦插件开始使用 0.3 独有的表面，就有意识地收窄范围并同步这两个文件。
 - `engines.node >= 22`；`dsh.bundle.platforms` 决定这个 bundle 允许在哪些平台安装；`dsh.client.platform = web` 决定浏览器半边加载。

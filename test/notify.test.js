@@ -23,7 +23,7 @@ import {
   textOf,
   truncate,
 } from '../dist/index.js'
-import { installNotificationSounds } from '../dist/cues.js'
+import { installNotificationSounds } from '../dist/platform/darwin/sounds.js'
 
 /** The plugin's copy in the two languages, as a caller writes from it. */
 const zh = notificationText('zh')

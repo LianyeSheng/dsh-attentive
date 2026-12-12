@@ -23,7 +23,7 @@ This document answers: which settings the plugin has, what their defaults are, w
 | `notifyOnAttention` | `true` | Whether `blocked`/`max-tokens`, approvals and questions notify; when false, approvals and questions do not consume the queue either | yes | yes |
 | `notifyOnAborted` | `false` | Whether a manual interrupt (`aborted`) notifies; the body for that outcome is empty | yes | yes |
 | `leadOnly` | `true` | Only the lead may notify: member turns are skipped, the tool is removed from member toolbars, and the guard blocks it | no | no |
-| `command` | `notify-send` | Linux only: the notification executable (a name or an absolute path; arguments are not accepted) | no | no |
+| `command` | `''` | Linux only: the notification executable (a name or an absolute path; arguments are not accepted). Empty uses the backend's own `notify-send` | no | no |
 | `appName` | `DeepSeek Harness` | Application name; Linux `-a`, macOS `subtitle`, ignored on Windows | no | no |
 | `urgency` | `normal` | Linux only: `low`/`normal`/`critical`, passed to `notify-send -u` as-is | no | no |
 | `timeoutMs` | `8000` | Milliseconds for Linux `-t`; on Windows it only applies to tray balloons; ignored on macOS | no | no |

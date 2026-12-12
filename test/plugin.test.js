@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { activate } from '../dist/index.js'
+import { resolveIcons } from '../dist/platform/linux/icons.js'
 
 /**
  * Run `apply` against a stub context that records listeners, then drive the
@@ -861,6 +862,7 @@ function fakeBackend(options = {}) {
     id: 'linux',
     cueFormat: options.cueFormat ?? 'any',
     soundInNotification: options.soundInNotification === true,
+    prepareIcons: resolveIcons,
     calls,
     async notify(request) {
       calls.notifications.push(request)

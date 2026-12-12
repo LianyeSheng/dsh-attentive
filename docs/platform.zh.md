@@ -2,7 +2,7 @@
 
 [English](/docs/platform.md) | 中文
 
-这份文件回答：Host 半边怎样在不依赖浏览器的情况下把一条通知交给操作系统、三个平台各自跑什么命令、`run()` 为什么这样写，以及新增第四种平台要改哪些文件。`DesktopBackend` 之上的一切（回合决策、文案、presence）都与平台无关。
+这份文件回答：Host 半边怎样在不依赖浏览器的情况下把一条通知交给操作系统、三个平台各自跑什么命令、每个特化由 `src/platform/` 下的哪个文件负责、`run()` 为什么这样写，以及新增第四种平台要改哪些文件。`DesktopBackend` 之上的一切（回合决策、文案、presence）都与平台无关。
 
 ## 1. `DesktopBackend` 契约
 
@@ -13,6 +13,8 @@
 | `id` | `PlatformId` | `'linux' \| 'darwin' \| 'win32'` |
 | `cueFormat` | `CueFormat` | `'any'` 能放 `.ogg`；`'wav'` 只放未压缩音频，Host 会换 `.wav` 同名文件 |
 | `soundInNotification` | `boolean`（可选） | 为 `true` 时 `notify` 自带 cue：Linux 交给通知服务、macOS 写进通知的 `sound name`；调用方不再调 `playCue`，音量与 Focus 由平台自行施加 |
+| `installCues` | `(cues: CueFiles) => CueSounds`（可选） | 把解析好的 cue 安装到平台能按名字引用的地方；macOS 复制进 `~/Library/Sounds` 并返回每个 outcome 的声音名 |
+| `prepareIcons` | `(settings: IconSettings, packageDir) => IconResolver`（可选） | 为能显示自定义图标的平台解析配置；Linux 返回每条 cue 的路径或主题名 |
 | `notify` | `(request: NotificationRequest, options: BackendOptions) => Promise<DeliveryResult>` | 弹一条通知 |
 | `playCue` | `(file: string, options: BackendOptions) => Promise<DeliveryResult>`（可选） | 播放音效；自带 cue 的后端不实现 |
 | `dispose` | `() => void` | 杀掉本后端仍持有的子进程 |
@@ -21,7 +23,19 @@
 - `DeliveryResult`：`{ ok, code?, signal?, detail?, unsupported? }`；`code` 是子进程退出码，`signal` 是终止信号，`detail` 是给日志看的一句话。
 - `BackendOptions` 的 `command` 目前只有 Linux 读；macOS/Windows 忽略它。
 - **自带 cue 的后端**：`soundInNotification` 为 `true` 时，cue 随通知一起发出；`delivery.ts` 会在 `NotificationRequest` 里填 `cue`、`withSound`、`soundName`、`cueFile`，本次投递不再调用 `playCue`。Linux 把 `cueFile` 作为 `sound-file` hint 交给通知服务，macOS 先安装再按名播放；Focus 是否静音由平台决定。
+- **平台特化留在后端之下。** `src/index.ts` 只问 `backend.prepareIcons` 与 `backend.installCues`，钩子不存在就当该平台没有；`src/platform/` 之上的模块代码里不出现 `darwin`、`win32`、`notify-send`、`~/Library/Sounds` 或 XDG 图标路径。这两个可选钩子是核心唯一会问到平台形状的地方。
 - `NotificationRequest`：`{ title, body, icon, appName, urgency, timeoutMs }`，另有只有自带 cue 的后端才读的 `cue`、`withSound`、`soundName`、`cueFile`；标题和正文已由上层拍平为单行纯文本。
+
+**源码布局。** `src/platform/` 就是平台层，`src/` 里没有平台分支：
+
+| 路径 | 负责 |
+| --- | --- |
+| `types.ts` | `DesktopBackend` 契约与平台侧词汇（`CueFiles`、`CueSounds`、`IconSettings`、`IconResolver`、`NotificationRequest`） |
+| `index.ts` | `createBackend`，唯一按 `process.platform` 分派的地方 |
+| `run.ts` / `executable.ts` | 共享助手：spawn/捕获/清理，以及飞书连接器也用的 Windows `.exe` 后缀 |
+| `linux/` | `index.ts`（后端）、`args.ts`（`notify-send` argv）、`icons.ts`（freedesktop 图标解析） |
+| `darwin/` | `index.ts`（后端）、`script.ts`（AppleScript）、`sounds.ts`（安装到 `~/Library/Sounds`） |
+| `win32/` | `index.ts`（后端）、`script.ts`（PowerShell toast、balloon 与 cue 脚本） |
 
 ## 2. `run()` 与 `killAll()`
 
@@ -30,6 +44,8 @@
 1. **spawn 且不抛**：`spawn()` 的同步异常被捕获并返回 `{ code: null, signal: null, error }`；`child.on('error')` 与 `child.on('close')` 都汇入同一个 `settle`，只 resolve 一次。
 2. **限量捕获**：`RunCapture` 按字符数截断 stdout/stderr；没请求的流用 `'ignore'`，不会把大输出读进内存。语音/通知命令的输出只进 debug 日志，不需要完整内容。
 3. **登记存活子进程**：每个 child 都加入调用方的 `Set<ChildProcess>`；settle 时删除；`dispose()` 调 `killAll(children)` 杀掉仍在跑的进程并清空集合。
+
+`src/platform/executable.ts` 是另一个共享助手：Windows 上加 `.exe`，飞书连接器用它解析 `lark-cli`，所以连接器不必按 `process.platform` 分支。
 
 各后端传的上限：三个平台的 notify 都是 `stderr: 2000`，会 spawn 的 cue 命令也用同一个上限。这些数字只影响日志详细程度，不影响退出码判断。
 
@@ -48,9 +64,9 @@
 
 ## 4. Linux
 
-Linux 是参考实现，`src/platform/linux.ts` 的 argv 构造函数也供测试和 README 直接引用。
+Linux 是参考实现，`src/platform/linux/args.ts` 的 argv 构造函数也供测试和 README 直接引用。
 
-**通知**：默认 `notify-send`，可用 `command` 换可执行文件或绝对路径。argv 形状：
+**通知**：默认 `notify-send`——`command` 为空时用 `linux/index.ts` 里的 `DEFAULT_NOTIFY_SEND`；也可用 `command` 换可执行文件或绝对路径。argv 形状：
 
 ```text
 -a <appName> -u <urgency> -t <timeoutMs> [-i <icon>] [--hint string:sound-file:<cue>] -- <title> <body>
@@ -60,21 +76,21 @@ Linux 是参考实现，`src/platform/linux.ts` 的 argv 构造函数也供测�
 
 **声音**：插件不再 spawn 播放器，也没有自己的音量。需要 cue 时，`notify` 把已解析的 `.wav` 文件作为 freedesktop `sound-file` hint 带上，是否播放、音量多大、Focus 是否静音都交给通知服务决定。`cueFormat` 是 `'wav'`，Host 会先把 `.ogg` 换成 `.wav` 兄弟文件再拼 hint；后端没有 `playCue`。
 
-**已知限制**：需要 libnotify 兼容的 `notify-send` 和正在运行的通知守护进程（mako/dunst/quickshell 等）；需要能连到 session D-Bus（systemd 用户单元通常已带环境）；忽略该 hint 的守护进程（例如 mako）完全不响提示音——播放已经归平台，不再归插件；图标主题名会先尝试解析成 hicolor 里最大的 PNG，解析失败才把名字交给守护进程。
+**已知限制**：需要 libnotify 兼容的 `notify-send` 和正在运行的通知守护进程（mako/dunst/quickshell 等）；需要能连到 session D-Bus（systemd 用户单元通常已带环境）；忽略该 hint 的守护进程（例如 mako）完全不响提示音——播放已经归平台，不再归插件；`linux/icons.ts` 会先把图标主题名解析成 hicolor 里最大的 PNG，解析失败才把名字交给守护进程。
 
 ## 5. macOS
 
-`src/platform/darwin.ts` 直接调用系统自带的 `osascript`；不再附带 helper、bundle 或二进制，除了复制到 `~/Library/Sounds` 的音效文件之外不安装任何东西。
+`src/platform/darwin/index.ts` 直接调用系统自带的 `osascript`；纯 AppleScript 构造函数在 `darwin/script.ts`，音效安装在 `darwin/sounds.ts`。不再附带 helper、bundle 或二进制，除了复制到 `~/Library/Sounds` 的音效文件之外不安装任何东西。
 
 **通知**：`osascript -e 'display notification "<body>" with title "<title>"[ subtitle "<appName>"][ sound name "<name>"]'`；`escapeAppleScript` 把控制字符压成一个空格并转义反斜杠与双引号，保证整条语句仍是单个 `-e` 参数。`display notification` 没有应用名参数：弹窗归因给 `osascript` 宿主，`appName` 放进 `subtitle`。AppleScript 通知不能带自定义图片，因此 `icon`、`iconError`、`iconAttention` 只对 Linux 有效。
 
-**声音**：声音由通知按名字播放。激活时 `installNotificationSounds` 把每条已解析的 cue 复制到 `~/Library/Sounds/dsh-attentive-<completed|attention|error>.<ext>`，AppleScript 再按名字引用它，Focus 对弹窗和声音的处置完全交给 macOS。用户自配、系统可解码的文件（`.wav`、`.aiff`、`.aif`、`.mp3`、`.m4a`）同样复制；复制失败或格式不支持时回退到系统声音 Glass / Ping / Basso。后端没有 `playCue`，也从不运行 `afplay`；插件没有自己的音量，声音跟随系统提醒音量。`cueFormat` 是 `'wav'`，Host 会先把随包的 `.ogg` 换成同名 `.wav` 再安装。
+**声音**：声音由通知按名字播放。后端实现 `installCues`：激活时 `installNotificationSounds`（在 `darwin/sounds.ts`）把每条已解析的 cue 复制到 `~/Library/Sounds/dsh-attentive-<completed|attention|error>.<ext>`，AppleScript 再按名字引用它，Focus 对弹窗和声音的处置完全交给 macOS。用户自配、系统可解码的文件（`.wav`、`.aiff`、`.aif`、`.mp3`、`.m4a`）同样复制；复制失败或格式不支持时回退到系统声音 Glass / Ping / Basso。后端没有 `playCue`，也从不运行 `afplay`；插件没有自己的音量，声音跟随系统提醒音量。`cueFormat` 是 `'wav'`，Host 会先把随包的 `.ogg` 换成同名 `.wav` 再安装。
 
 **已知限制**：要求 macOS 14 及以上；弹窗归因 Script Editor，点击会打开 Script Editor；不支持自定义通知图标；声音按名字从声音库解析，安装到 `~/Library/Sounds` 的文件在卸载插件时不会删除，名字无法解析时弹窗会静音；系统通知权限只能通过 `osascript` 的退出码观察。
 
 ## 6. Windows
 
-`src/platform/win32.ts` 每次操作起一个 PowerShell（`-NoProfile -NonInteractive`，通知再加 `-ExecutionPolicy Bypass -Command`）。
+`src/platform/win32/index.ts` 每次操作起一个 PowerShell（`-NoProfile -NonInteractive`，通知再加 `-ExecutionPolicy Bypass -Command`）；纯脚本构造函数在 `win32/script.ts`。
 
 **通知**：一个 `toastScript` 同时包含两条投递路径：
 
@@ -98,15 +114,15 @@ Linux 是参考实现，`src/platform/linux.ts` 的 argv 构造函数也供测�
 | 步骤 | 文件 | 动作 |
 | --- | --- | --- |
 | 1 | `src/platform/types.ts` | 给 `PlatformId` 加成员；若需要新的每调用参数，扩展 `BackendOptions` |
-| 2 | `src/platform/<id>.ts` | 导出 `createXBackend(overrides?)`，实现 `DesktopBackend`；纯 argv/脚本构造函数单独导出，便于无该 OS 的机器单测；只用 `run/killAll`，不直接 import `node:child_process` |
+| 2 | `src/platform/<id>/index.ts` | 导出 `createXBackend(overrides?)`，实现 `DesktopBackend`；纯 argv/脚本构造函数放同目录的兄弟文件，便于无该 OS 的机器单测；只用 `run/killAll`，不直接 import `node:child_process` |
 | 3 | `src/platform/index.ts` | `export { createXBackend }`，并在 `createBackend` 的 `switch` 加 `case`；未知平台仍然回退 Linux |
-| 4 | `src/cues.ts` / `src/icons.ts` | 决定 `cueFormat`（是否需要 `.wav`）；图标是否可自定义（不可就忽略 `icon`） |
+| 4 | `src/platform/<id>/` | 设置 `cueFormat`；平台按名字引用 cue 时实现 `installCues`（参照 `darwin/sounds.ts`），能显示自定义图标时实现 `prepareIcons`（参照 `linux/icons.ts`）。不要在后端之上加平台分支 |
 | 5 | `src/delivery.ts` | 只有新增 `BackendOptions` 字段时才需要把配置值接进去；普通平台不动 |
 | 6 | `package.json` | `dsh.bundle.platforms` 加平台名；`keywords` 视需要加；`files` 不用改（`dist` 全带） |
 | 7 | `test/platform.test.js` | 用 `SCRATCH` 里的假可执行文件覆盖 notify、平台带 `playCue` 时的播放路径与 dispose；`createBackend` 的 dispatch 断言加一行 |
 | 8 | 文档 | 本文件、`docs/configuration.md` 的平台列、README 的平台矩阵 |
 
-约束：平台文件名和 `process.platform` 值一致（`darwin`、`win32`、`linux` 先例）；`createBackend` 在 `src/platform/index.ts` 静态 import 三个实现，新增实现也要静态导出；平台兄弟文件之间不互相 import（`guarded()` 在 macOS/Windows 里各有一份，是故意的）。若新平台的 `notify` 需要图标，先看 `iconFor` 给出的路径/主题名是否是它能接受的形状。
+约束：平台目录名和 `process.platform` 值一致（`darwin`、`win32`、`linux` 先例）；目录里的 `index.ts` 是唯一入口，`createBackend` 在 `src/platform/index.ts` 静态 import 三个实现，新增实现也要静态导出；平台兄弟目录之间不互相 import（`guarded()` 在 macOS/Windows 里各有一份，是故意的）。能显示自定义图标的平台实现 `prepareIcons`，按名字引用 cue 的平台实现 `installCues`。共享助手一旦长出平台分支，就把整条规则移进它所属的平台目录。
 
 ## 8. 平台能力矩阵
 

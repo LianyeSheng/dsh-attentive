@@ -30,11 +30,10 @@ import { fileURLToPath } from 'node:url'
 import { createOptionSource, resolveOptions } from './config.ts'
 import { createFeishuChannel } from './connectors/feishu.ts'
 import { createDelivery, createRecorder } from './delivery.ts'
-import { installNotificationSounds, resolveCueFiles, type CueSoundNames } from './cues.ts'
-import { resolveIcons } from './icons.ts'
+import { resolveCueFiles } from './cues.ts'
 import { resolveLanguage } from './language.ts'
 import { createBackend } from './platform/index.ts'
-import type { DesktopBackend } from './platform/types.ts'
+import type { CueSounds, DesktopBackend } from './platform/types.ts'
 import { createPresence } from './presence.ts'
 import { registerGuidance, registerMemberMasks, registerNotifyTool } from './tool.ts'
 import { createTurnTracker } from './turn.ts'
@@ -54,7 +53,7 @@ export {
 export type { Locale, Localized, LocalizedText } from './i18n.ts'
 export { readLocalePreference, resolveLanguage } from './language.ts'
 export type { LocaleReading, LocaleSource, ResolvedLanguage } from './language.ts'
-export { resolveIcon } from './icons.ts'
+export { resolveIcon } from './platform/linux/icons.ts'
 export { resolveSound } from './cues.ts'
 export {
   FALLBACK_TITLE, LEVELS, NOTIFICATION_TEXT, composeNotification, notificationText, planNotification,
@@ -67,9 +66,7 @@ export {
 export type { FeishuChannel, FeishuChannelDeps, FeishuProbe, RunHelper } from './connectors/feishu.ts'
 // The Linux reference implementation owns the argv builder; it stays exported
 // from here because the README documents it.
-export {
-  notificationArgs,
-} from './platform/linux.ts'
+export { notificationArgs } from './platform/linux/args.ts'
 
 /** Plugin name shown in Cordis diagnostics. */
 export const name = 'dsh-attentive'
@@ -113,9 +110,10 @@ export interface ActivationDeps {
 
   /**
    * Pre-installed notification-sound names, used by tests instead of writing to
-   * the real `~/Library/Sounds`; the Host passes none.
+   * the real macOS sound library; the Host passes none, so the backend's
+   * `installCues` decides.
    */
-  cueSounds?: CueSoundNames
+  cueSounds?: CueSounds
 
   /**
    * Connector channel every delivered notification is also sent through.
@@ -157,17 +155,18 @@ export function activate(ctx: PluginContext, config: unknown, deps: ActivationDe
   const packageDir = packageDirectory()
   const backend = deps.backend ?? createBackend(process.platform)
   // Icon and sound resolution are filesystem probes; do them once per activation.
-  const icons = resolveIcons(options, packageDir)
+  // Both are platform capabilities: only a backend that implements the hook asks
+  // for them, and the platform directories own what the values mean.
+  const icons = backend.prepareIcons?.({
+    icon: options.icon,
+    iconError: options.iconError,
+    iconAttention: options.iconAttention,
+  }, packageDir)
   const cues = resolveCueFiles(options, packageDir, backend.cueFormat)
-  // macOS plays a notification's sound by name from ~/Library/Sounds, so the
-  // shipped cues are installed once per activation; the other backends hand the
-  // cue to the notification service or play it themselves and must not touch
-  // the sound library.
-  const cueSounds = deps.cueSounds ?? (
-    backend.id === 'darwin' && backend.soundInNotification === true
-      ? installNotificationSounds(cues)
-      : undefined
-  )
+  // A platform that carries the cue inside the notification under a name
+  // installs it once per activation; the others take a file path or play the
+  // cue themselves, so they implement no hook and the caller installs nothing.
+  const cueSounds = deps.cueSounds ?? backend.installCues?.(cues)
   const record = createRecorder(options.debugLog)
   // Trusted diagnostic: the language this activation speaks and the probe that
   // decided it, so a real machine can be checked without a build change. A

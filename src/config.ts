@@ -93,6 +93,7 @@ export interface Options {
   notifyOnAttention: boolean
   notifyOnAborted: boolean
   leadOnly: boolean
+  /** Linux only: the notification executable; empty means the backend default. */
   command: string
   appName: string
   urgency: string
@@ -138,7 +139,9 @@ export const DEFAULTS: Options = {
   notifyOnAttention: true,
   notifyOnAborted: false,
   leadOnly: true,
-  command: 'notify-send',
+  // The platform picks its own executable: Linux uses `notify-send` unless this
+  // names another one, and macOS/Windows ignore the value.
+  command: '',
   appName: 'DeepSeek Harness',
   urgency: 'normal',
   timeoutMs: 8000,

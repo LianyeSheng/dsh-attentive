@@ -22,6 +22,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 
 import type { Recorder } from '../delivery.ts'
+import { executableName } from '../platform/executable.ts'
 import { killAll, run, type RunResult } from '../platform/run.ts'
 import { oneLine, truncate } from '../text.ts'
 import type { Connector, ConnectorResult } from '../types.ts'
@@ -199,7 +200,7 @@ export function resolveFeishuCli(env: Record<string, string | undefined> = proce
   const searchPath = env.PATH ?? env.Path ?? ''
   for (const directory of searchPath.split(delimiter)) {
     if (directory === '') continue
-    const candidate = join(directory, executableName())
+    const candidate = join(directory, executableName(PROGRAM))
     if (existsSync(candidate)) return candidate
   }
   return undefined
@@ -243,7 +244,7 @@ function profileCli(env: Record<string, string | undefined>): string | undefined
 function packageCli(modules: string): string | undefined {
   const manifest = join(modules, '@larksuite', 'cli', 'package.json')
   if (!existsSync(manifest)) return undefined
-  const executable = join(dirname(manifest), 'bin', executableName())
+  const executable = join(dirname(manifest), 'bin', executableName(PROGRAM))
   return existsSync(executable) ? executable : undefined
 }
 
@@ -256,19 +257,10 @@ function packageCli(modules: string): string | undefined {
 function managedCli(): string | undefined {
   try {
     const manifest = createRequire(import.meta.url).resolve('@larksuite/cli/package.json')
-    return join(dirname(manifest), 'bin', executableName())
+    return join(dirname(manifest), 'bin', executableName(PROGRAM))
   } catch {
     return undefined
   }
-}
-
-/**
- * The executable's file name on this platform.
- *
- * @returns `lark-cli`, or `lark-cli.exe` on Windows.
- */
-function executableName(): string {
-  return process.platform === 'win32' ? `${PROGRAM}.exe` : PROGRAM
 }
 
 /**

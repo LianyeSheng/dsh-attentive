@@ -1,6 +1,6 @@
 /**
- * Icon resolution: turn one configured icon setting into something a
- * notification daemon can use.
+ * Linux icon resolution: turn one configured icon setting into something a
+ * freedesktop notification daemon can use.
  *
  * A value containing a path separator is a file path: absolute as-is, `~/...`
  * expanded, anything else relative to the plugin package. A bare value is an
@@ -10,15 +10,15 @@
  * renders an absolute file more reliably than it resolves a theme name; when no
  * such file exists the name is passed through unchanged.
  *
- * Resolution is a filesystem probe, so an activation does it once and keeps the
- * three outcomes in one {@link IconSet}.
+ * Only the Linux backend shows a custom icon, so this whole probe is a Linux
+ * specialization; the other platforms ignore the icon and never call it.
  */
 
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import type { Options } from './config.ts'
+import type { IconResolver, IconSettings } from '../types.ts'
 
 /** One resolved icon per outcome; an empty string means "no icon". */
 export interface IconSet {
@@ -64,26 +64,6 @@ export function resolveIcon(
 }
 
 /**
- * Resolve the three outcome icons once per activation.
- *
- * The completion icon is the fallback: an error or attention icon that cannot be
- * resolved (or is not configured) keeps the popup visible instead of leaving it
- * iconless.
- *
- * @param options - resolved options.
- * @param packageDir - the plugin package directory.
- * @returns the icon for each outcome.
- */
-export function resolveIcons(options: Options, packageDir: string): IconSet {
-  const fallbackIcon = resolveIcon(options.icon, packageDir)
-  return {
-    completed: fallbackIcon,
-    error: resolveIcon(options.iconError, packageDir) || fallbackIcon,
-    attention: resolveIcon(options.iconAttention, packageDir) || fallbackIcon,
-  }
-}
-
-/**
  * Pick the icon for one notification's cue.
  *
  * An unknown or missing cue is a completion: it is the outcome a caller gets
@@ -97,4 +77,25 @@ export function iconFor(icons: IconSet, cue: string | null): string {
   if (cue === 'error') return icons.error
   if (cue === 'attention') return icons.attention
   return icons.completed
+}
+
+/**
+ * Resolve the three outcome icons once per activation.
+ *
+ * The completion icon is the fallback: an error or attention icon that cannot be
+ * resolved (or is not configured) keeps the popup visible instead of leaving it
+ * iconless.
+ *
+ * @param settings - the three configured icon values.
+ * @param packageDir - the plugin package directory.
+ * @returns the resolver the delivery asks per cue.
+ */
+export function resolveIcons(settings: IconSettings, packageDir: string): IconResolver {
+  const fallbackIcon = resolveIcon(settings.icon, packageDir)
+  const icons: IconSet = {
+    completed: fallbackIcon,
+    error: resolveIcon(settings.iconError, packageDir) || fallbackIcon,
+    attention: resolveIcon(settings.iconAttention, packageDir) || fallbackIcon,
+  }
+  return { for: (cue) => iconFor(icons, cue) }
 }

@@ -4,50 +4,22 @@
  * The notification service owns the popup and the sound: the resolved cue goes
  * in as the freedesktop `sound-file` hint, and the daemon decides whether it
  * plays it, at what volume, and whether Focus silences it. The plugin therefore
- * spawns no audio player and has no volume of its own.
- *
- * Every argv is built by an exported pure function, so it can be asserted
- * without a Linux desktop.
+ * spawns no audio player and has no volume of its own. The argv builder and the
+ * icon resolution are pure platform specializations in `args.ts` and
+ * `icons.ts`.
  */
 
 import type { ChildProcess } from 'node:child_process'
 
-import { killAll, run } from './run.ts'
+import { killAll, run } from '../run.ts'
 import type {
-  BackendOptions, DeliveryResult, DesktopBackend, NotificationRequest,
-} from './types.ts'
+  BackendOptions, DesktopBackend, DeliveryResult, NotificationRequest,
+} from '../types.ts'
+import { notificationArgs } from './args.ts'
+import { resolveIcons } from './icons.ts'
 
-/** Options `notify-send` needs; a subset of the plugin's resolved options. */
-export interface NotificationStyle {
-  appName: string
-  urgency: string
-  timeoutMs: number
-}
-
-/**
- * Build the `notify-send` argv for one notification.
- *
- * @param style - application name, urgency and timeout.
- * @param notification - `{ title, body }` already flattened to one line.
- * @param icon - resolved icon path or theme name; empty for no icon.
- * @param soundFile - absolute cue file handed to the daemon; empty for silence.
- * @returns argument list, without the executable.
- */
-export function notificationArgs(
-  style: NotificationStyle,
-  notification: { title: string; body: string },
-  icon = '',
-  soundFile = '',
-): string[] {
-  const args = ['-a', style.appName, '-u', style.urgency, '-t', String(Math.floor(style.timeoutMs))]
-  if (icon !== '') args.push('-i', icon)
-  // The freedesktop spec's sound-file hint: the notification service resolves
-  // and plays the file itself, so the system volume and Focus rules apply.
-  if (soundFile !== '') args.push('--hint', `string:sound-file:${soundFile}`)
-  // `--` terminates option parsing, so a body that starts with `-` stays a body.
-  args.push('--', notification.title, notification.body)
-  return args
-}
+/** The executable Linux uses unless the profile configures another one. */
+export const DEFAULT_NOTIFY_SEND = 'notify-send'
 
 /** Turn one `run` result into a delivery result. */
 const delivered = (result: Awaited<ReturnType<typeof run>>): DeliveryResult => {
@@ -78,8 +50,12 @@ export function createLinuxBackend(): DesktopBackend {
     // and the platform applies its own volume and Focus rules to the sound.
     soundInNotification: true,
 
+    // A freedesktop daemon is the only surface that renders a custom icon.
+    prepareIcons: resolveIcons,
+
     async notify(request: NotificationRequest, options: BackendOptions): Promise<DeliveryResult> {
-      const command = (options.command ?? '').trim() === '' ? 'notify-send' : (options.command ?? '').trim()
+      const configured = (options.command ?? '').trim()
+      const command = configured === '' ? DEFAULT_NOTIFY_SEND : configured
       const soundFile = request.withSound === false ? '' : (request.cueFile ?? '')
       return delivered(await run(command, notificationArgs(request, request, request.icon, soundFile), { stderr: 2000 }, children))
     },

@@ -8,7 +8,7 @@ Convention: the signatures below are taken from the implementation, and the valu
 
 ## Cross-module contracts
 
-- **Dependency direction is one-way**: `index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/icons/config` → `platform/*` → `run.ts`; `delivery` additionally depends on `connectorText` from `connectors/feishu.ts`. `turn` does not import the implementation of `delivery` and only receives a `Notify` function; `delivery` does not import `turn` either.
+- **Dependency direction is one-way**: `index.ts` → `turn/tool/presence/delivery` → `notify/text/i18n/language/cues/config` → `platform/types.ts` → `platform/<id>` → `run.ts`; `delivery` additionally depends on `connectorText` from `connectors/feishu.ts`. `turn` does not import the implementation of `delivery` and only receives a `Notify` function; `delivery` does not import `turn` either.
 - **One desktop outlet**: every popup and every sound goes through `delivery.notify` only; `turn.ts`, `tool.ts` and `presence.ts` do not spawn and do not touch `node:child_process`. Feishu is an additional outlet triggered inside `delivery.send`, and it is likewise not part of the turn logic. Tests can therefore replace the whole desktop delivery chain with one fake `Notify` function and observe the additional channel with one fake `Connector`.
 - **One snapshot per decision**: every `turn/end`, `observeApproval`, `observeQuestion` and every `delivery` send calls `options.current()`; a volatile field's "latest value" appears only in such a snapshot, and no cache spans decisions.
 - **Key conventions**: queues, `announcedAt` and `lastSeen` use `String(session.id)`; `turns` state uses the Session object the Host passes; `notify` enqueues by `exec.agent.id`. At runtime these three are usually the same id, but the write points differ.
@@ -97,15 +97,15 @@ Convention: the signatures below are taken from the implementation, and the valu
   - `type Recorder = (event: string, fields?: Record<string, unknown>) => void`.
   - `NotifyFlags { withSound?: boolean; ignorePresence?: boolean }`.
   - `type Notify = (session, notification: ComposedNotification | null, flags?) => void`.
-  - `Delivery { notify; dispose() }`, `createDelivery(deps)`, `createRecorder(file): Recorder`; `deps.connector?: Connector`.
+  - `Delivery { notify; dispose() }`, `createDelivery(deps)`, `createRecorder(file): Recorder`; `deps.icons?: IconResolver` and `deps.cueSounds?: CueSounds` (set by a platform hook, absent when the platform has no icon or named cue), `deps.connector?: Connector`.
 - **Key invariants**:
   - `notify` returns immediately when `initial.enabled === false` or `notification === null`; `enabled` is the snapshot taken at creation.
   - The presence gate runs only when there is a session and `ignorePresence !== true`; a suppressed notification records `presence-watching`. `ignorePresence` is passed only by `turn.ts`, for `autoOutcome`.
   - After the presence gate, `notify` hands the notification straight to `send`; there is no further gate between presence and delivery.
-  - `send` cleans the title once more with `plainText` and leaves the body as it is (compose already flattened it); the icon is chosen by `notification.sound`; `appName`, `urgency` and `timeoutMs` use the snapshot taken at creation. It then calls `sendViaConnector(message)` first and spawns the desktop notification afterwards; the connector is not awaited and does not affect the desktop path.
+  - `send` cleans the title once more with `plainText` and leaves the body as it is (compose already flattened it); the icon comes from the backend's `IconResolver` queried by `notification.sound` (empty when the platform shows no icon); `appName`, `urgency` and `timeoutMs` use the snapshot taken at creation. It then calls `sendViaConnector(message)` first and spawns the desktop notification afterwards; the connector is not awaited and does not affect the desktop path.
   - `sendViaConnector` reads `feishuSend` and `feishuTarget` fresh on every delivery; a falsy `feishuSend` returns immediately, and a missing `connector` records `connector-skipped / connector not wired`. The text comes from `connectorText(title, body)`; the connector Promise's `ok/unsupported/failure/reject` outcomes record `connector-sent`/`connector-skipped`/`connector-failed` respectively, and an exception never escapes.
   - Cue and notification run in parallel on backends without `soundInNotification`: spawn the notification first and then (by default) `playCueIfAllowed(notification.sound)`; that gate reads `soundEnabled` fresh and records `sound-skipped / muted` when off. When `sounding` is true it records `sound-skipped / busy`, which keeps two turns that end together from overlapping their sounds.
-  - When `backend.soundInNotification` is true, the cue rides inside the notification: the request carries `cue`, `withSound` and `soundName` (from `deps.cueSounds`), and `playCueIfAllowed` is not called; macOS itself applies Focus to the notification and its sound.
+  - When `backend.soundInNotification` is true, the cue rides inside the notification: the request carries `cue`, `withSound` and `soundName` (from `deps.cueSounds`, which activation took from `backend.installCues`), and `playCueIfAllowed` is not called; macOS itself applies Focus to the notification and its sound.
   - Log event names are an external contract: `sent/failed/spawn-failed/sound-played/sound-failed/sound-spawn-failed/sound-skipped/presence-watching/connector-sent/connector-skipped/connector-failed`.
   - In the notification result `code === undefined` counts as "the platform never started at all" and records `failed`; everything else (including a non-zero code) records `sent`, with `code/signal/stderr` recorded as is. Note that the three platforms differ in their `delivered` detail: Linux omits `code` when spawn fails, while macOS/Windows carry `code: null`, so on those two a spawn failure lands as `sent` (`code: null`) — an actual behavior worth knowing when reading the logs.
 - **Failure modes**: `backend.notify` throwing synchronously → `spawn-failed`; a rejected Promise → `failed`; a cue spawn/play failure affects only the sound; an unavailable connector records one `connector-skipped` line and neither resends nor silences the desktop notification; when the log file is not writable, `appendFile(...).catch(() => {})` swallows it silently.
@@ -164,7 +164,7 @@ Convention: the signatures below are taken from the implementation, and the valu
   - `composeNotification` overrides slot by slot: an empty or absent override string keeps the default; the title is truncated to 120 again; the body is only flattened and never truncated (the lead's 500-character cap lives in the tool); cue priority is `cue ?? planned?.sound ?? null`.
   - A planned title is never empty: an empty one uses `FALLBACK_TITLE` (`'DSH'`).
   - How `LEVELS` map to assets: `success → completed → icons/ok.png + sounds/bounce.ogg`; `info`/`warning → attention → icons/attention.png + sounds/spring.ogg`; `error → error → icons/error.png + sounds/fail.ogg`. An unknown cue takes the completion icon and plays nothing.
-- **Failure modes**: an unknown cue is not treated as an error: `iconFor` falls back to the completion icon and `cueFor` returns an empty string so nothing plays; `composeNotification(null, {}, null)` yields `{title:'DSH', body:'', sound:null}`. The fallback branch never reaches this point (step 8 already excluded `plan === null`), but the queued branch can: with `autoOutcome` and the outcome switch off, `plan` is `null` while the title/body can still be composed from the lead's slots or `FALLBACK_TITLE`.
+- **Failure modes**: an unknown cue is not treated as an error: the platform's icon resolver falls back to the completion icon and `cueFor` returns an empty string so nothing plays; `composeNotification(null, {}, null)` yields `{title:'DSH', body:'', sound:null}`. The fallback branch never reaches this point (step 8 already excluded `plan === null`), but the queued branch can: with `autoOutcome` and the outcome switch off, `plan` is `null` while the title/body can still be composed from the lead's slots or `FALLBACK_TITLE`.
 - **Where it is tested**: the planning/bilingual/slot/length/asset/`LEVELS` cases in `test/notify.test.js`; the end-to-end copy assertions in `test/plugin.test.js`.
 
 ## `i18n.types.d.ts`, `i18n.ts` and `language.ts`
@@ -191,18 +191,17 @@ Convention: the signatures below are taken from the implementation, and the valu
 - **Failure modes**: a missing graph/settings, a wrong shape and a throwing `describe()` all count as "this step has no answer" and the next step follows; when every probe fails it falls back to the environment variables and then to English. Every required row of a `LocalizedText` table has both languages, so a missing field is a compile error rather than a missing popup.
 - **Where it is tested**: `test/i18n.test.js` (normalization, priority, `localizeText`, probe order, caching); the copy completeness and wording in `test/notify.test.js`; language switching and `auto` following in `test/plugin.test.js`; the panel copy across a language switch in `test/client.test.js`.
 
-## `cues.ts` and `icons.ts`
+## `cues.ts`
 
-- **Responsibility**: resolve the sound/icon values in the configuration into an absolute path or a theme name usable on the current platform; map a cue key to files and icons.
-- **Public interface**: `Cue`, `CueFiles`, `resolveSound(sound, packageDir)`, `resolveCueFiles(options, packageDir, format)`, `cueFor(cues, cue)`; `IconSet`, `resolveIcon(icon, packageDir?, dataHome?)`, `resolveIcons(options, packageDir)`, `iconFor(icons, cue)`.
+- **Responsibility**: resolve the sound values in the configuration into an absolute path the current platform can use, and map a cue key to a file. Installing a cue where a platform can name it is a platform specialization, so it lives in `platform/darwin/sounds.ts`; the freedesktop icon resolver lives in `platform/linux/icons.ts`.
+- **Public interface**: `Cue`, `CueFiles`, `resolveSound(sound, packageDir)`, `resolveCueFiles(options, packageDir, format)`, `cueFor(cues, cue)`.
 - **Key invariants**:
-  - Path rules: `~/...` expands to home; a value starting with `/` is used as is; anything else is relative to the plugin package directory; a path is returned only when `existsSync` is true, otherwise the sound becomes `''` and the icon becomes `''`.
+  - Path rules: `~/...` expands to home; a value starting with `/` is used as is; anything else is relative to the plugin package directory; a path is returned only when `existsSync` is true, otherwise the sound becomes `''`.
   - When `cueFormat === 'wav'`, the `.ogg` is replaced by a `.wav` of the same name and used only when it exists; otherwise the original file stays.
   - `resolveCueFiles`: a missing `error` file falls back to `attention`; a missing completion sound simply means silence.
-  - `resolveIcon` treats a value without `/` as an icon theme name: it searches `icons/hicolor/<size>/apps/<name>.png` under `$XDG_DATA_HOME` or `~/.local/share` from largest to smallest; when none is found it returns the theme name as is (leaving the resolution to the notification daemon).
-  - The icon set falls back to the completion icon; `iconFor` returns the completion icon for an unknown cue; `cueFor` returns `''` for an unknown cue.
-- **Failure modes**: a missing file only disables that sound/icon and does not affect the popup; when `readdirSync` fails the theme name is handed out as is; a whitespace-only configuration counts as empty.
-- **Where it is tested**: the path/theme name/default asset cases in `test/notify.test.js`; `test/platform.test.js` covers `cueFormat` and `.wav` selection.
+  - `cueFor` returns `''` for an unknown cue.
+- **Failure modes**: a missing file only disables that sound and does not affect the popup; a whitespace-only configuration counts as empty.
+- **Where it is tested**: the path/default asset cases in `test/notify.test.js`; `test/platform.test.js` covers `cueFormat` and `.wav` selection; `installNotificationSounds` (the macOS installation) is covered through `dist/platform/darwin/sounds.js` in `test/notify.test.js`.
 
 ## `text.ts`
 
@@ -287,6 +286,6 @@ Log writes themselves do not block: `appendFile(...).catch(() => {})`; when the 
 
 ## Pointers to the other halves
 
-`src/client.ts` is the browser-half entry; `src/client/core/*` holds the presence store, panel store/model, connector helpers and value helpers, while `src/client/ui/*` holds the panel copy, styles, controls and the four detail-page sections. The build concatenates those modules into the single `dist/client.js` and injects only the generic resolver from `i18n.ts`; the single-file build, store contract and write protocol are in `docs/client.md`. `src/platform/*` is the cross-platform backend, whose contract, shared `run()` logic and the steps for adding a platform are in `docs/platform.md`. `src/connectors/feishu.ts` serves only the Host's additional channel; the browser side takes part only through the panel switch and the account flow.
+`src/client.ts` is the browser-half entry; `src/client/core/*` holds the presence store, panel store/model, connector helpers and value helpers, while `src/client/ui/*` holds the panel copy, styles, controls and the four detail-page sections. The build concatenates those modules into the single `dist/client.js` and injects only the generic resolver from `i18n.ts`; the single-file build, store contract and write protocol are in `docs/client.md`. `src/platform/` is the cross-platform backend: `types.ts` is the contract, `index.ts` dispatches, `run.ts` and `executable.ts` are shared helpers, and `linux/`, `darwin/`, `win32/` each hold one platform's backend and its specializations; the contract, the shared logic and the steps for adding a platform are in `docs/platform.md`. `src/connectors/feishu.ts` serves only the Host's additional channel; the browser side takes part only through the panel switch and the account flow.
 
 Next: `docs/platform.md` covers the commands, arguments and extension points of the three desktop backends.

@@ -16,11 +16,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
 
-import { appleScriptFor, createDarwinBackend, escapeAppleScript } from '../src/platform/darwin.ts'
+import { createDarwinBackend } from '../src/platform/darwin/index.ts'
+import { appleScriptFor, escapeAppleScript } from '../src/platform/darwin/script.ts'
 import { createBackend, createLinuxBackend } from '../src/platform/index.ts'
+import { executableName } from '../src/platform/executable.ts'
+import { createWindowsBackend } from '../src/platform/win32/index.ts'
 import {
-  createWindowsBackend, escapeXml, powerShellQuote, soundPlayerCommand, toastScript,
-} from '../src/platform/win32.ts'
+  escapeXml, powerShellQuote, soundPlayerCommand, toastScript,
+} from '../src/platform/win32/script.ts'
 
 /** Scratch directory for the fake executables; removed after the last test. */
 const SCRATCH = mkdtempSync(join(tmpdir(), 'dsh-attentive-platform-'))
@@ -507,4 +510,11 @@ test('createBackend dispatches on the platform name', () => {
   const linux = createBackend('linux')
   assert.equal(linux.soundInNotification, true, 'the Linux backend carries its cue')
   linux.dispose()
+})
+
+test('executableName appends the Windows suffix only', () => {
+  assert.equal(executableName('lark-cli', 'win32'), 'lark-cli.exe')
+  assert.equal(executableName('lark-cli', 'linux'), 'lark-cli')
+  assert.equal(executableName('lark-cli', 'darwin'), 'lark-cli')
+  assert.equal(executableName('lark-cli'), process.platform === 'win32' ? 'lark-cli.exe' : 'lark-cli')
 })
