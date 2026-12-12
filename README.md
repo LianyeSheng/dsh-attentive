@@ -49,7 +49,7 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 Send this to DSH:
 
-> Install the dsh-attentive plugin into the current profile from npm: add `dsh-attentive`, then restart DSH and refresh the page when it is done. If npm is slow or cannot be reached in your region, configure a local npm mirror (for example `https://registry.npmmirror.com`) first.
+> Install the dsh-attentive plugin into the current profile from npm: add `dsh-attentive`, then remind the user to refresh the page when it is done. If npm is slow or cannot be reached in your region, configure a local npm mirror (for example `https://registry.npmmirror.com`) first.
 
 DSH installs the published package; the npm tarball already contains `dist/`, so no build-script approval is needed.
 
