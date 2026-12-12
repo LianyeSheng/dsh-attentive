@@ -1,6 +1,6 @@
 /**
  * Cue assets: which sound each outcome plays, and how a configured value
- * becomes a file the current platform can actually play.
+ * becomes a file the current platform can use.
  *
  * Every outcome has its own cue key, and the key does double duty: it selects
  * the icon as well as the sound, and it travels inside the composed
@@ -8,6 +8,10 @@
  * is a path relative to the plugin package (so `sounds/bounce.ogg` works from
  * any working directory), an absolute path, or `~/...`; a missing file disables
  * that cue instead of failing the delivery.
+ *
+ * Resolving a file is platform-neutral; installing one where a platform can
+ * name it is not, so that half lives with the platform that needs it
+ * (`platform/darwin/sounds.ts`).
  */
 
 import { existsSync } from 'node:fs'
@@ -15,7 +19,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import type { Options } from './config.ts'
-import type { CueFormat } from './platform/types.ts'
+import type { CueFiles, CueFormat } from './platform/types.ts'
+
+export type { CueFiles } from './platform/types.ts'
 
 /**
  * The cue key of one outcome.
@@ -24,13 +30,6 @@ import type { CueFormat } from './platform/types.ts'
  * so the three keys are the plugin's whole vocabulary of "what happened".
  */
 export type Cue = 'completed' | 'error' | 'attention'
-
-/** One resolved cue file per outcome; an empty string means "play nothing". */
-export interface CueFiles {
-  completed: string
-  error: string
-  attention: string
-}
 
 /**
  * Resolve a configured sound to a playable file.
@@ -55,10 +54,10 @@ export function resolveSound(sound: unknown, packageDir: string): string {
 /**
  * Pick the file a platform can decode.
  *
- * The shipped cues are Ogg Vorbis, which every player the Linux backend knows
- * decodes; a platform whose only player takes uncompressed audio asks for the
- * `.wav` sibling this package also ships. A file that has no sibling, or a
- * platform that reads Ogg, is left untouched.
+ * The shipped cues are Ogg Vorbis; a consumer that only decodes uncompressed
+ * audio — including the freedesktop `sound-file` hint the Linux notification
+ * service reads — asks for the `.wav` sibling this package also ships. A file
+ * that has no sibling, or a consumer that reads Ogg, is left untouched.
  *
  * @param file - an already resolved absolute path.
  * @param format - the cue format the backend supports.

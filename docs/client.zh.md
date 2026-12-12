@@ -2,13 +2,14 @@
 
 [English](/docs/client.md) | 中文
 
-这份文件回答：`src/client.ts` 为什么始终保持为不能运行时 import/export 的静态脚本、共享类型与构建注入的通用取词器怎样维持这一点、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
+这份文件回答：浏览器半边的源码怎样拆成 `src/client/core/` 与 `src/client/ui/`、构建怎样把它们拼成单个 `dist/client.js` 静态脚本、它怎样通过 DSH 的模块加载器注册、presence store 的契约是什么、详情页四组控件怎样读写设置、连接器分组的门控怎样工作，以及没有 settings 服务时它退化成什么。Host 侧的决策见 `docs/architecture.md` 与 `docs/modules.md`。
 
-## 1. 单文件约束与加载形状
+## 1. 源码布局与单文件构建
 
 `package.json` 声明 `dsh.client = { platform: 'web', immediately: true }`，`exports['./client']` 指向 `dist/client.js`。这个文件由浏览器模块加载器当静态脚本加载，约定是：
 
-- **不能有运行时 import/export，不能有 JSX**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 单独编译，产物就是最终脚本；没有打包器、没有运行时依赖。唯一的 import 是 type-only（`import type { Locale, LocalizedText } from './i18n.types.js'`），tsc 会擦除它，它带来的 `Window` 扩写写成 `declare global`。TypeScript 仍会因为这个 import 把文件当作模块并在末尾追加 `export {};`，所以 `scripts/build-client-copy.mjs` 剥掉这个标记，把 `dist/i18n.js` 里的通用 `localizeText`/`resolveLocale` 运行时注入 `dist/client.js` 顶部，并拒绝任何残留的顶层 import/export；`pnpm run build` 就是两次 tsc 加这个脚本。面板自己的 `UI_TEXT` 表留在 `client.ts`，随它一起编译。
+- **源码拆分，构建产出单文件**。`tsconfig.client.json` 用 `module: ESNext`、`lib: DOM`、`types: []` 和 `strict: true` 编译 `src/client.ts` 与 `src/client/**/*.ts`；`tsconfig.json` 排除 `src/client/**`，Host 构建看不到这些模块。`scripts/build-client-bundle.mjs` 按依赖顺序拼接编译后的模块，剥掉顶层 `import`/`export`（type-only import 已被 tsc 擦除），把 `dist/i18n.js` 的通用 `localizeText`/`resolveLocale` 运行时注入顶部，写出唯一的 `dist/client.js`，并删除中间目录 `dist/client/`。构建会拒绝任何残留的顶层 import/export 或重复顶层声明，所以最终文件仍是没有运行时 import/export、没有 JSX 的 classic script。`pnpm run build` 就是两次 tsc 加这个脚本。
+- **源码布局**。`src/client.ts` 是入口（`window.__ModuleLoader__.load`、`apply`、心跳监听、面板订阅和 slot 注册）；`src/client/core/` 放 `constants`、`types`、`helpers`、`connectors`、`presence`、`panel-model`（快照、滑杆、兜底值和单位换算）和 `panel`（设置 store 与连接器账号流）；`src/client/ui/` 放 `copy`、`styles`、`controls`（共享行、开关与滑杆）、`section`（编排器）和 `sections/{settings,connectors,notifications,developer}`。`Window` 扩写在 `core/types.ts`。
 - 模块体执行时立刻调用 `window.__ModuleLoader__.load`：
 
 ```js
@@ -23,10 +24,10 @@ window.__ModuleLoader__.load({
 ```
 
 - `id` 是包名（`PACKAGE = 'dsh-attentive'`），也是模块表里的条目名；`factory(require)` 只向模块表要 `react`，组件全部用 `React.createElement` 构造。
-- 返回的对象有三个成员：`inject`、`apply(ctx, config?)` 和给测试用的 `internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText }`。静态模块没有 export，`internals` 是单测触达纯函数的唯一入口；这里的 `UI_TEXT` 是 `client.ts` 自己持有的面板表。
+- 返回的对象有三个成员：`inject`、`apply(ctx, config?)` 和给测试用的 `internals: { resolveLocale, createPresenceStore, UI_TEXT, uiText }`。静态模块没有 export，`internals` 是单测触达纯函数的唯一入口；这里的 `UI_TEXT` 是 `src/client/ui/copy.ts` 持有的面板表。
 - `inject` 是 `['remote', 'remote.sessionStatus', 'sessions', 'slots', 'locale']`。`remote.settings` **不在这里**：它是可选依赖，经 `ctx.get('remote.settings')` 或 `ctx.remote.settings` 探测，缺失只让面板禁用，心跳照常。
 - `config` 是 DSH 同步过来的浏览器配置：一个 Proxy，每个顶层 **volatile** 字段按需返回 `SyncedConfigRef`（有 `get`/`getSnapshot`/`subscribe`），Host 推送新值时原地更新并通知订阅者。非 volatile 字段不会出现在这里。
-- 整个模块在页面加载时求值一次；测试必须先安装 `window`/`document`，再动态 import `dist/client.js`。
+- 整个 bundle 在页面加载时求值一次；测试必须先安装 `window`/`document`，再动态 import `dist/client.js`。
 
 ## 2. presence store 的契约
 
@@ -57,7 +58,7 @@ window.__ModuleLoader__.load({
 关键点：
 
 - `document.hasFocus()` 在每次 `compute` 里现读，不缓存；切到另一个窗口后即使文档仍持有焦点，`visible/focused` 组合也会让心跳停。
-- `holdMs` 来自 `config.activityHoldMs` 引用，读不到或不是数字时用 `30000`；因此详情页拖动“离开间隔”不需要重载页面。
+- `holdMs` 来自 `config.activityHoldMs` 引用，读不到或不是数字时用 `6000`；因此详情页拖动“离开间隔”不需要重载页面。
 - `touch()` 故意不发布：`pointermove` 一秒能来几十次，发布交给下一拍。
 - `beat()` 里 `report()` 抛错被吞掉，`beats` 仍然加一；`report()` 找不到 main-view Session 时什么也不做，但计数照样增加。
 - `dispose()` 只断开订阅者，不碰 `setInterval` 和事件监听器——它们由 `apply` 里的 effect 负责。
@@ -105,13 +106,15 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 | section | 字段 | 控件 |
 | --- | --- | --- |
 | 设置 | `language` | 三段按钮 `auto`/`zh`/`en` |
-| 设置 | `activityHoldMs`、`presenceWindowMs`、`minTurnMs`、`volume` | 四个 range 滑块，显示单位分别是秒、秒、秒、百分比 |
+| 设置 | `activityHoldMs`、`presenceWindowMs` | 两个 range 滑块，显示单位都是秒 |
+| 设置 | `soundEnabled` | 喇叭按钮行：开关通知是否带 cue；播放与音量都归通知服务 |
 | 连接器 | `feishuSend`、`feishuTarget` | 飞书提醒开关；开关打开且连接器可用时才显示接收者输入框 |
-| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`respectDnd`、`suppressWhileChildrenRun` | 六个开关，顺序即数组顺序 |
+| 通知 | `notifyOnCompleted`、`notifyOnError`、`notifyOnAttention`、`notifyOnAborted`、`suppressWhileChildrenRun` | 五个开关，顺序即数组顺序 |
 | 开发者 | `debugPresence` | 开关；打开后才渲染下面的实时状态行 |
 
-- 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并按单位换算回存储值。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
-- `uiFromStored` 把毫秒换成秒（或 0..1 换成百分比），`storedFromUi` 换回去；`presenceWindowMs` 的导轨默认 1–10 秒，但行会把自己的 `max` 扩到当前值，既有的 30 秒会如实显示（见 `docs/configuration.md` 对 schema 上限的解释）。
+- 滑块拖动时只改本地 `drag` 快照，读数跟着动；原生 `change`（松手）才 `commit` 并把秒换算回毫秒。React 的 `onChange` 对 range 走的是 `input` 流，**不能**用来写，否则每拖一像素就发一次 Remote 写入；所以用 ref 挂原生监听器。
+- 声音行右侧的喇叭按钮是开关（`aria-pressed` 反映 `soundEnabled`）：它直接写 `soundEnabled`。旧 schema 没有这个字段时按钮禁用。面板没有音量控件：播放与音量都归通知服务。
+- `uiFromStored` 把毫秒换成秒，`storedFromUi` 换回去；`presenceWindowMs` 的导轨默认 1–10 秒，但行会把自己的 `max` 扩到当前值，既有的 30 秒会如实显示（见 `docs/configuration.md` 对 schema 上限的解释）。
 - 开关的 `checked` 由 `asChecked` 宽松解析（布尔、`'true'`/`'on'`/`'1'`、数字 `1`）；语言分段按钮的选中值来自 `panel.display('language')`。
 - 每个字段的启用条件是 `status === 'ready' && writable && fields` 里存在该键；不满足时控件 `disabled`，开关额外带 `title="这个 profile 里改不了这个字段"`。写失败时该行下方显示 `没保存成功：<reason>`。
 - 调试指示器只在 `debugPresence` 为真时出现：眼睛图标 + `正在看/没在看` + 最近交互秒数/隐藏原因 + 已上报计数。它和心跳读同一份 presence 快照；Host 收到的是同一判定下的 `mark`，没有 main-view Session 时只显示、不上报。
@@ -131,7 +134,7 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 
 `panel.display(field)` 的优先级固定为：`pending` → 浏览器配置引用（`config[field].get()`，Host 推送的最新值）→ `describe` 返回的 `value` → schema 默认值 → 文件内 `FALLBACKS`。这解释了为什么面板改完不重载也能立刻看到值：写入成功后 Host 会把新值通过 config 引用推回来，`display` 直接读引用，而不是等下一次 `describe`。
 
-可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 14 个；`describe` 的 schema 就是这 14 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
+可写的字段只有 Host `Config` 里声明 `.volatile()` 的那 12 个；`describe` 的 schema 就是这 12 个字段的投影。`enabled`、`command`、`icon*`、`debugLog` 等不在面板里，写配置要重启插件（见 `docs/configuration.md`）。
 
 ## 6. 连接器分组的门控
 
@@ -188,19 +191,19 @@ ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
 - **旧 Host 没有这两个字段**：schema 缺 `feishuSend`/`feishuTarget` 时整组标为 `unsupported`（“当前版本不支持”），不会尝试写入不存在的字段。
 - **订阅泄漏**：两个 `ctx.effect` 分别清理计时器/监听器和 config/locale 订阅；组件卸载后 fake React 的订阅表必须为空。
 - **加载失败**：模块体在加载时调用 `window.__ModuleLoader__`，没有 `window` 会在 import 阶段抛错；`factory` 从 `require('react')` 拿不到 React 会在激活阶段抛错。这两者都是环境问题，不是运行时降级点。
-- **已知限制**：面板文案（`UI_TEXT`）和它的 `UiCopy` 形状都在 `src/client.ts`；这张表随 `dist/client.js` 一起编译，不来自 `locale/*.json`，所以改文案要改 `src/client.ts` 里的 `zh`/`en` 一对并重新构建。构建只从 Host 注入通用的 `localizeText`/`resolveLocale` 运行时。带槽位的行是 `{name}`/`{seconds}` 模板，由客户端自己的 `format` 填空，不再是函数。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
+- **已知限制**：面板文案（`UI_TEXT`）和它的 `UiCopy` 形状都在 `src/client/ui/copy.ts`；这张表随 `dist/client.js` 一起编译，不来自 `locale/*.json`，所以改文案要改 `src/client/ui/copy.ts` 里的 `zh`/`en` 一对并重新构建。构建只从 Host 注入通用的 `localizeText`/`resolveLocale` 运行时。带槽位的行是 `{name}`/`{seconds}` 模板，由客户端自己的 `format` 填空，不再是函数。客户端只处理 volatile 字段，非 volatile 字段面板永远不可写。`describe` 读到的 `value` 可能被其他页面改旧，但 `display` 优先读推送的 config 引用，所以显示仍是最新值。
 
-测试集中在 `test/client.test.js`（42 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
+测试集中在 `test/client.test.js`（44 项）：`createPage` 伪造 `window/document/__ModuleLoader__/Date.now/setInterval`，`createReactHarness` 用假 React 渲染树并记录 effect/订阅，`settings` 参数有 `'remote'`、`'get'`、`'absent'` 三种模式，`connectorAccounts` 可注入账号流/缺失/超时，`OWN_SUBJECT` 固定为 `{ kind: 'bundle', pkg: { name: 'dsh-attentive' } }`。断言覆盖门控事件、每秒 mark、无 settings 的心跳、四组控件、语言切换、写入 revision/冲突重试/失败降级、连接器门控与 teardown。
 
 | 测试组 | 固定的行为 |
 | --- | --- |
 | heartbeat | 可见/聚焦/活动三条同时满足才 mark；hold 过期停 mark；hold 值每拍现读；无主视图 Session 不 mark；mark 的 payload 是 acknowledge |
 | listeners | 八个事件的 target/type/passive/capture 与代码一致；清理函数移除计时器与全部监听器 |
 | panel subject | 非本插件的 subject 返回 `null`；未打开详情页不 `describe` |
-| panel controls | 四组 section 的标题与语言切换；14 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
+| panel controls | 四组 section 的标题与语言切换；12 个字段都有对应控件（接收者输入框按门控出现）；滑块只拖动不写、松手换算毫秒；超出导轨的既有值如实显示 |
 | settings write | 开关/语言分段写入带 revision；冲突重新 describe 后重试一次；返回的新 revision 供下一次写入；`ctx.get` 暴露命名空间也可写 |
 | settings absent | 无设置服务时控件禁用并提示，心跳照常；找不到命名空间同样降级；只有 volatile 字段可改 |
 | connector gate | 无 `connectorAccounts` → `no-connectors`；有流但无飞书条目 → `not-installed`；`connected` 才让开关可动；`checking`/`disconnected`/5 秒超时/流抛错各有提示；schema 缺字段 → `unsupported`；卸载 abort 账号流 |
 | store contract | `getSnapshot` 稳定、订阅可退订、touch/wake/beat 的语义与快照字段 |
 
-下一份：`docs/configuration.md` 是 37 项配置与常见组合的参考。
+下一份：`docs/configuration.md` 是 33 项配置与常见组合的参考。

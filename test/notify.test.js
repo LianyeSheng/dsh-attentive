@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 
 import {
   Config,
@@ -15,10 +15,7 @@ import {
   composeNotification,
   createOptionSource,
   oneLine,
-  parseDndOutput,
-  pickPlayer,
   planNotification,
-  playerArgs,
   resolveIcon,
   resolveOptions,
   resolveSound,
@@ -26,6 +23,10 @@ import {
   textOf,
   truncate,
 } from '../dist/index.js'
+import { installNotificationSounds } from '../dist/platform/darwin/sounds.js'
+import { cleanupScratch, scratch } from './support/scratch.js'
+
+after(cleanupScratch)
 
 /** The plugin's copy in the two languages, as a caller writes from it. */
 const zh = notificationText('zh')
@@ -37,7 +38,7 @@ const en = notificationText('en')
  */
 function say(row) {
   if (typeof row !== 'function') return row
-  return row({ tool: 'bash', reason: '要执行删除', level: 'success', sound: true })
+  return row({ tool: 'bash', reason: 'delete 3 files', level: 'success', sound: true })
 }
 
 test('both languages carry every notification sentence, and they differ', () => {
@@ -60,9 +61,6 @@ test('the shipped Chinese copy is the established wording', () => {
   assert.equal(zh.approval({ tool: 'bash', reason: '要执行删除' }), '工具：bash；要执行删除')
   assert.equal(zh.approval({ tool: 'bash', reason: '' }), '工具：bash', 'a missing reason keeps the tool alone')
   assert.equal(zh.approval({ tool: '', reason: '' }), '', 'nothing named means the caller falls back')
-  assert.equal(zh.queued({ level: 'success', sound: true }), '已排队：回合结束时发送（success，带音效）')
-  assert.equal(zh.queued({ level: 'error', sound: false }), '已排队：回合结束时发送（error，静音）')
-  assert.equal(zh.silent(), '已排队：本回合结束时保持静默')
 })
 
 test('the English copy names the same things', () => {
@@ -71,8 +69,6 @@ test('the English copy names the same things', () => {
   assert.equal(en.errorFallback, 'The turn ended with an error')
   assert.equal(en.questionFallback, 'DSH is waiting for your answer')
   assert.equal(en.approval({ tool: 'bash', reason: 'delete 3 files' }), 'bash — delete 3 files')
-  assert.equal(en.queued({ level: 'success', sound: true }), 'Queued: sent when the turn ends (success, with sound)')
-  assert.equal(en.silent(), 'Queued: stay silent when this turn ends')
 })
 
 test('resolveOptions keeps defaults and ignores malformed overrides', () => {
@@ -80,15 +76,15 @@ test('resolveOptions keeps defaults and ignores malformed overrides', () => {
   assert.deepEqual(resolveOptions(null), DEFAULTS)
   const options = resolveOptions({
     enabled: false,
-    minTurnMs: 1500,
-    titleCompleted: '搞定',
+    soundEnabled: false,
+    titleCompleted: 'Ship it',
     notifyOnError: 'yes',
     detailMaxChars: -3,
     unknownKey: 1,
   })
   assert.equal(options.enabled, false)
-  assert.equal(options.minTurnMs, 1500)
-  assert.equal(options.titleCompleted, '搞定')
+  assert.equal(options.soundEnabled, false)
+  assert.equal(options.titleCompleted, 'Ship it')
   assert.equal(options.notifyOnError, true, 'non-boolean override falls back')
   assert.equal(options.detailMaxChars, DEFAULTS.detailMaxChars, 'negative override falls back')
   assert.equal('unknownKey' in options, false)
@@ -123,13 +119,13 @@ test('a completed turn carries the last reply and the session label', () => {
   const options = resolveOptions({})
   const plan = planNotification(
     { kind: 'completed' },
-    { label: '把 dotfiles 同步到另一台机器', detail: '已经装好了，重启后生效。' },
+    { label: 'Sync config files to the other machine', detail: 'Installed; restart to apply.' },
     options,
-    zh,
+    en,
   )
   assert.deepEqual(plan, {
-    title: '把 dotfiles 同步到另一台机器',
-    body: '已经装好了，重启后生效。',
+    title: 'Sync config files to the other machine',
+    body: 'Installed; restart to apply.',
     sound: 'completed',
   })
 })
@@ -181,10 +177,10 @@ test('a failure with no message falls back to the language’s own sentence', ()
 })
 
 test('a pinned title replaces the Session title; empty keeps it', () => {
-  const snapshot = { label: '修 notify 插件', detail: '好了' }
-  const pinned = planNotification({ kind: 'completed' }, snapshot, resolveOptions({ titleCompleted: 'DSH 完成工作' }), zh)
-  assert.equal(pinned.title, 'DSH 完成工作', 'the configured headline wins')
-  assert.equal(planNotification({ kind: 'error' }, snapshot, resolveOptions({}), zh).title, '修 notify 插件')
+  const snapshot = { label: 'Fix the notify plugin', detail: 'done' }
+  const pinned = planNotification({ kind: 'completed' }, snapshot, resolveOptions({ titleCompleted: 'DSH is done' }), en)
+  assert.equal(pinned.title, 'DSH is done', 'the configured headline wins')
+  assert.equal(planNotification({ kind: 'error' }, snapshot, resolveOptions({}), en).title, 'Fix the notify plugin')
 })
 
 test('disabled outcomes stay silent', () => {
@@ -209,8 +205,19 @@ test('argv terminates options before the body', () => {
   ])
 })
 
+test('a cue file becomes the freedesktop sound-file hint', () => {
+  const options = resolveOptions({})
+  assert.deepEqual(
+    notificationArgs(options, { title: 'T', body: 'B' }, '', '/sounds/bounce.wav'),
+    [
+      '-a', DEFAULTS.appName, '-u', DEFAULTS.urgency, '-t', String(DEFAULTS.timeoutMs),
+      '--hint', 'string:sound-file:/sounds/bounce.wav', '--', 'T', 'B',
+    ],
+  )
+})
+
 test('a theme name resolves to the largest installed PNG', () => {
-  const dataHome = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dataHome = scratch('dsh-attentive-')
   for (const size of ['48x48', '256x256', '16x16']) {
     mkdirSync(join(dataHome, 'icons', 'hicolor', size, 'apps'), { recursive: true })
     writeFileSync(join(dataHome, 'icons', 'hicolor', size, 'apps', 'dsh-harness.png'), '')
@@ -223,7 +230,7 @@ test('a theme name resolves to the largest installed PNG', () => {
 })
 
 test('an absolute or package-relative path is used only when it exists', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dir = scratch('dsh-attentive-')
   mkdirSync(join(dir, 'icons'))
   writeFileSync(join(dir, 'icons', 'ok.png'), '')
   const file = join(dir, 'icon.png')
@@ -236,7 +243,7 @@ test('an absolute or package-relative path is used only when it exists', () => {
 })
 
 test('a sound resolves against the package directory or an absolute path', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
+  const dir = scratch('dsh-attentive-')
   mkdirSync(join(dir, 'sounds'))
   writeFileSync(join(dir, 'sounds', 'bounce.ogg'), '')
   assert.equal(resolveSound('sounds/bounce.ogg', dir), join(dir, 'sounds', 'bounce.ogg'))
@@ -246,18 +253,34 @@ test('a sound resolves against the package directory or an absolute path', () =>
   assert.equal(resolveSound(undefined, dir), '')
 })
 
-test('each known player gets its own flags and volume', () => {
-  assert.deepEqual(playerArgs('paplay', '/s.ogg'), ['--volume=65536', '/s.ogg'], 'playerArgs defaults to full volume')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', 0.5), ['--volume=32768', '/s.ogg'])
-  assert.deepEqual(playerArgs('pw-play', '/s.ogg', 0.8), ['--volume=0.80', '/s.ogg'])
-  assert.deepEqual(playerArgs('ffplay', '/s.ogg', 0.6), [
-    '-nodisp', '-autoexit', '-loglevel', 'quiet', '-volume', '60', '/s.ogg',
-  ])
-  assert.deepEqual(playerArgs('mpv', '/s.ogg', 0.7), ['--no-video', '--really-quiet', '--volume=70', '/s.ogg'])
-  assert.deepEqual(playerArgs('aplay', '/s.wav'), ['-q', '/s.wav'], 'aplay has no volume flag')
-  assert.deepEqual(playerArgs('custom-player', '/s.ogg'), ['/s.ogg'], 'unknown players get the bare file')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', 7), ['--volume=65536', '/s.ogg'], 'volume is clamped')
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', -1), ['--volume=0', '/s.ogg'], 'volume is clamped')
+test('installNotificationSounds copies cues under stable per-outcome names', () => {
+  const dir = scratch('dsh-attentive-install-')
+  const source = join(dir, 'src')
+  mkdirSync(source)
+  const completed = join(source, 'bounce.wav')
+  const attention = join(source, 'spring.wav')
+  writeFileSync(completed, 'completed')
+  writeFileSync(attention, 'attention')
+  const names = installNotificationSounds({ completed, attention, error: '' }, join(dir, 'Sounds'))
+  assert.deepEqual(names, {
+    completed: 'dsh-attentive-completed',
+    attention: 'dsh-attentive-attention',
+    error: '',
+  })
+  assert.equal(existsSync(join(dir, 'Sounds', 'dsh-attentive-completed.wav')), true)
+  assert.equal(readFileSync(join(dir, 'Sounds', 'dsh-attentive-completed.wav'), 'utf8'), 'completed')
+})
+
+test('installNotificationSounds falls back to system sounds on failure', () => {
+  const dir = scratch('dsh-attentive-install-fail-')
+  const wav = join(dir, 'ok.wav')
+  const ogg = join(dir, 'bounce.ogg')
+  const blocked = join(dir, 'blocked')
+  writeFileSync(wav, 'wav')
+  writeFileSync(ogg, 'ogg')
+  writeFileSync(blocked, 'this is a file, not a directory')
+  const names = installNotificationSounds({ completed: wav, attention: ogg, error: '' }, blocked)
+  assert.deepEqual(names, { completed: 'Glass', attention: 'Ping', error: '' })
 })
 
 test('the shipped per-outcome assets resolve from the package', () => {
@@ -271,19 +294,11 @@ test('the shipped per-outcome assets resolve from the package', () => {
   }
 })
 
-test('the first player on PATH wins and an empty PATH is safe', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-attentive-'))
-  assert.equal(pickPlayer({ PATH: dir }), '')
-  writeFileSync(join(dir, 'ffplay'), '')
-  writeFileSync(join(dir, 'paplay'), '')
-  assert.equal(pickPlayer({ PATH: dir }), 'paplay')
-  assert.equal(pickPlayer({}), '')
-})
-
-test('the shipped default volume is 85% of full scale', () => {
-  assert.equal(DEFAULTS.volume, 0.85)
-  assert.deepEqual(playerArgs('paplay', '/s.ogg', DEFAULTS.volume), ['--volume=55706', '/s.ogg'])
-  assert.equal(playerArgs('ffplay', '/s.ogg', DEFAULTS.volume)[5], '85')
+test('the plugin owns no cue volume and no player', () => {
+  assert.equal('volume' in DEFAULTS, false, 'the platform owns the volume')
+  assert.equal('player' in DEFAULTS, false, 'no audio player is spawned')
+  assert.equal('player' in resolveOptions({ player: '/usr/bin/paplay' }), false, 'a hand-edited row is ignored')
+  assert.equal(DEFAULTS.soundEnabled, true, 'cue sound ships on')
 })
 
 test('the presence setting is a client heartbeat window, not a grace period', () => {
@@ -293,8 +308,8 @@ test('the presence setting is a client heartbeat window, not a grace period', ()
   assert.equal(resolveOptions({ presenceWindowMs: -1 }).presenceWindowMs, 1500, 'a negative window falls back')
 })
 
-test('the activity hold window is a client-only setting with a 30 s default', () => {
-  assert.equal(DEFAULTS.activityHoldMs, 30000, 'the browser half holds "watching" for 30 s by default')
+test('the activity hold window is a client-only setting with a 6 s default', () => {
+  assert.equal(DEFAULTS.activityHoldMs, 6000, 'the browser half holds "watching" for 6 s by default')
   // `Config` is undefined under bare `node --test` (no DSH installation), so the
   // schema is not asserted here. On the Host a volatile field arrives as a
   // reference object, not a number: resolveOptions must follow it to the live
@@ -306,12 +321,11 @@ test('the activity hold window is a client-only setting with a 30 s default', ()
 test('resolveOptions follows live Config references and validates their values', () => {
   assert.equal(resolveOptions({ activityHoldMs: { get: () => 60000 } }).activityHoldMs, 60000)
   assert.equal(resolveOptions({ notifyOnError: { get: () => false } }).notifyOnError, false)
-  assert.equal(resolveOptions({ volume: { get: () => 0.5 } }).volume, 0.5)
+  assert.equal(resolveOptions({ soundEnabled: { get: () => false } }).soundEnabled, false)
   assert.equal(resolveOptions({ language: { get: () => 'en' } }).language, 'en')
   // A reference is checked like a plain value: a bad value falls back.
   assert.equal(resolveOptions({ activityHoldMs: { get: () => 'soon' } }).activityHoldMs, DEFAULTS.activityHoldMs)
   assert.equal(resolveOptions({ notifyOnError: { get: () => 'no' } }).notifyOnError, true)
-  assert.equal(resolveOptions({ volume: { get: () => -1 } }).volume, DEFAULTS.volume)
   // A reference that throws is absent, not fatal.
   const throwing = { get: () => { throw new Error('gone') } }
   assert.equal(resolveOptions({ presenceWindowMs: throwing }).presenceWindowMs, DEFAULTS.presenceWindowMs)
@@ -319,21 +333,21 @@ test('resolveOptions follows live Config references and validates their values',
 })
 
 test('createOptionSource re-reads the live fields on every call', () => {
-  let volume = 0.85
+  let soundEnabled = true
   let notifyOnError = true
   const source = createOptionSource({
-    volume: { get: () => volume },
+    soundEnabled: { get: () => soundEnabled },
     notifyOnError: { get: () => notifyOnError },
   })
-  assert.equal(source.current().volume, 0.85)
+  assert.equal(source.current().soundEnabled, true)
   assert.equal(source.current().notifyOnError, true)
-  volume = 0.25
+  soundEnabled = false
   notifyOnError = false
-  assert.equal(source.current().volume, 0.25, 'a settings write is visible at once')
+  assert.equal(source.current().soundEnabled, false, 'a settings write is visible at once')
   assert.equal(source.current().notifyOnError, false)
   // Ordinary values resolve the same way every time, and a bare config is safe.
   assert.equal(source.current().command, DEFAULTS.command)
-  assert.equal(createOptionSource(undefined).current().volume, DEFAULTS.volume)
+  assert.equal(createOptionSource(undefined).current().soundEnabled, DEFAULTS.soundEnabled)
   assert.equal(createOptionSource(undefined).current().debugPresence, false)
 })
 
@@ -373,32 +387,23 @@ test('the connector options are defaulted and live too', () => {
   }
 })
 
-test('do-not-disturb probe answers are read leniently', () => {
-  for (const on of ['true', 'TRUE\n', ' 1 ', 'yes', 'on', 'enabled']) {
-    assert.equal(parseDndOutput(on), true, `${JSON.stringify(on)} means on`)
-  }
-  for (const off of ['false', 'FALSE', '0', 'off', '', 'garbage', undefined]) {
-    assert.equal(parseDndOutput(off), false, `${JSON.stringify(off)} means off`)
-  }
-})
-
 test('each slot keeps its default unless the lead writes one', () => {
-  const planned = { title: '修 dotfiles 的 notify 插件', body: '改完了 47 项测试全过', sound: 'completed' }
+  const planned = { title: 'The notify plugin', body: 'Done: all 47 tests pass', sound: 'completed' }
   assert.deepEqual(composeNotification(planned, {}, planned.sound), planned, 'no override: both defaults')
   assert.deepEqual(composeNotification(planned, { title: '', body: '' }, planned.sound), planned, 'empty strings mean default')
-  assert.deepEqual(composeNotification(planned, { title: '索引已重建' }, 'error'), {
-    title: '索引已重建',
-    body: '改完了 47 项测试全过',
+  assert.deepEqual(composeNotification(planned, { title: 'Index rebuilt' }, 'error'), {
+    title: 'Index rebuilt',
+    body: 'Done: all 47 tests pass',
     sound: 'error',
   }, 'a title alone keeps the default body and takes the lead cue')
-  assert.deepEqual(composeNotification(planned, { body: '共 4210 个文件' }, 'success'), {
-    title: '修 dotfiles 的 notify 插件',
-    body: '共 4210 个文件',
+  assert.deepEqual(composeNotification(planned, { body: '4210 files total' }, 'success'), {
+    title: 'The notify plugin',
+    body: '4210 files total',
     sound: 'success',
   }, 'a body alone keeps the Session title')
-  assert.deepEqual(composeNotification(null, { body: '## 结论\n**全过**' }, 'error'), {
+  assert.deepEqual(composeNotification(null, { body: '## Result\n**all pass**' }, 'error'), {
     title: FALLBACK_TITLE,
-    body: '结论 全过',
+    body: 'Result all pass',
     sound: 'error',
   }, 'without a plan the slots fall back to the last headline and the plan cue decides the rest')
 })
@@ -406,13 +411,19 @@ test('each slot keeps its default unless the lead writes one', () => {
 test('the standing guidance demands a per-turn decision', () => {
   assert.match(NOTIFY_GUIDANCE, /Every turn ends with a notification decision/)
   assert.match(NOTIFY_GUIDANCE, /skip: true/)
+  assert.match(NOTIFY_GUIDANCE, /one desktop popup/)
   assert.match(DECISION_REMINDER, /Notification decision pending/)
-  assert.match(DECISION_REMINDER, /skip: true/)
+  assert.match(DECISION_REMINDER, /call `notify` with the result/)
 })
 
-test('the guidance demands a one-sentence body that starts with the next action', () => {
-  assert.match(NOTIFY_GUIDANCE, /Start the body with what the user must do next/)
-  assert.match(NOTIFY_GUIDANCE, /the popup is a small bubble/)
-  assert.match(NOTIFY_GUIDANCE, /One sentence is best, never more than two/)
-  assert.match(DECISION_REMINDER, /one sentence, starting with the user's next action/)
+test('the guidance tells the model to call every turn, not to judge', () => {
+  assert.match(NOTIFY_GUIDANCE, /call it\s+every turn/)
+  assert.match(NOTIFY_GUIDANCE, /presence detection decide/)
+  assert.match(NOTIFY_GUIDANCE, /How: call it once per turn/)
+  assert.match(NOTIFY_GUIDANCE, /a repeat call replaces the previous one/)
+  assert.match(NOTIFY_GUIDANCE, /the user's next action/)
+  assert.match(NOTIFY_GUIDANCE, /one short sentence/)
+  assert.ok(NOTIFY_GUIDANCE.length < 1000, 'the guidance stays a short when/how note')
+  assert.match(DECISION_REMINDER, /before your final answer/)
+  assert.ok(DECISION_REMINDER.length < 120, 'the reminder stays one short line')
 })

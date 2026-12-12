@@ -1,13 +1,14 @@
 /**
  * dsh-attentive platform layer: the macOS and Windows backends.
  *
- * This machine is Linux, so nothing here may reach a real desktop: the pure
- * builders are asserted directly, and every spawn goes through a fake
- * executable created under `SCRATCH`. That is exactly why both backends take
- * their executable names as arguments.
+ * Nothing here may reach a real desktop, on any machine: the pure builders are
+ * asserted directly, and every spawn goes through a fake executable created
+ * under `SCRATCH`. That is exactly why both backends take their executable
+ * names as arguments, and why no test names a system command such as
+ * `/bin/true` or `/bin/false` — macOS keeps those in `/usr/bin`.
  *
- * Sources are imported straight from `src/`, which Node 26 loads by stripping
- * the type annotations — the same files `tsc` compiles into `dist/`.
+ * Sources are imported straight from `src/`, which Node 22.18 and newer load by
+ * stripping the type annotations — the same files `tsc` compiles into `dist/`.
  */
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,13 +16,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
 
+import { createDarwinBackend } from '../src/platform/darwin/index.ts'
+import { appleScriptFor, escapeAppleScript } from '../src/platform/darwin/script.ts'
+import { createBackend, createLinuxBackend } from '../src/platform/index.ts'
+import { executableName } from '../src/platform/executable.ts'
+import { createWindowsBackend } from '../src/platform/win32/index.ts'
 import {
-  afplayArgs, appleScriptFor, createDarwinBackend, escapeAppleScript, parseDndDefaults,
-} from '../src/platform/darwin.ts'
-import { createBackend } from '../src/platform/index.ts'
-import {
-  createWindowsBackend, escapeXml, parseToastsEnabled, powerShellQuote, soundPlayerCommand, toastScript,
-} from '../src/platform/win32.ts'
+  escapeXml, powerShellQuote, soundPlayerCommand, toastScript,
+} from '../src/platform/win32/script.ts'
 
 /** Scratch directory for the fake executables; removed after the last test. */
 const SCRATCH = mkdtempSync(join(tmpdir(), 'dsh-attentive-platform-'))
@@ -71,16 +73,6 @@ function recorded(path) {
 }
 
 /**
- * A fake command that prints `text` on stdout, byte for byte.
- *
- * @param {string} text - text to print, newlines and backslashes included.
- * @returns {string} absolute path of the printer.
- */
-function printing(text) {
-  return fake(`cat <<'DSH_EOF'\n${text}\nDSH_EOF`)
-}
-
-/**
  * A fake command that prints `message` on stderr and exits with `code`.
  *
  * @param {string} message - one line of stderr.
@@ -91,20 +83,24 @@ function failing(message, code) {
   return fake(`printf '%s\\n' '${message}' >&2\nexit ${code}`)
 }
 
+/** A fake command that exits 0 and prints nothing. */
+function succeeding() {
+  return fake('exit 0')
+}
+
+/** A fake command that exits with `code` and prints nothing. */
+function quietlyFailing(code = 1) {
+  return fake(`exit ${code}`)
+}
+
 /** One notification the way the Host hands it to a backend. */
 const REQUEST = {
-  title: '修 dotfiles',
-  body: '改完了，73 项全过。',
-  icon: '/tmp/icons/ok.png',
+  title: 'Sync config files',
+  body: 'Done: all 73 checks passed.',
+  icon: '/path/to/icons/ok.png',
   appName: 'DeepSeek Harness',
   urgency: 'normal',
   timeoutMs: 8000,
-}
-
-/** One `reg query` answer with the toasts switch at `value`. */
-function regOutput(value) {
-  return `HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\r\n`
-    + `    NOC_GLOBAL_SETTING_TOASTS_ENABLED    REG_DWORD    ${value}\r\n\r\n`
 }
 
 // ---------------------------------------------------------------------------
@@ -126,9 +122,9 @@ test('escapeAppleScript flattens line breaks into one space', () => {
   assert.ok(!appleScriptFor(REQUEST).includes('\n'))
 })
 
-test('escapeAppleScript keeps CJK text untouched', () => {
-  assert.equal(escapeAppleScript('已完成，点击查看'), '已完成，点击查看')
-  assert.equal(escapeAppleScript('修 dotfiles'), '修 dotfiles')
+test('escapeAppleScript keeps non-ASCII text untouched', () => {
+  assert.equal(escapeAppleScript('café — naïve'), 'café — naïve')
+  assert.equal(escapeAppleScript('Grüße'), 'Grüße')
 })
 
 test('escapeAppleScript survives a value that is not a string', () => {
@@ -140,18 +136,18 @@ test('escapeAppleScript survives a value that is not a string', () => {
 test('appleScriptFor puts title and body in one display notification', () => {
   const script = appleScriptFor(REQUEST)
   assert.ok(script.startsWith('display notification "'))
-  assert.ok(script.includes('改完了，73 项全过。'))
-  assert.ok(script.includes('with title "修 dotfiles"'))
+  assert.ok(script.includes('Done: all 73 checks passed.'))
+  assert.ok(script.includes('with title "Sync config files"'))
   // The app name is the only free-text slot left; macOS owns the icon.
   assert.ok(script.includes('subtitle "DeepSeek Harness"'))
-  assert.ok(!script.includes('/tmp/icons/ok.png'), 'macOS notifications cannot carry an icon')
+  assert.ok(!script.includes('/path/to/icons/ok.png'), 'macOS notifications cannot carry an icon')
   assert.equal(script.split('\n').length, 1, 'the whole statement is one line')
 })
 
 test('appleScriptFor omits the subtitle when there is no app name', () => {
   const script = appleScriptFor({ ...REQUEST, appName: '' })
   assert.ok(!script.includes('subtitle'))
-  assert.ok(script.includes('with title "修 dotfiles"'))
+  assert.ok(script.includes('with title "Sync config files"'))
 })
 
 test('appleScriptFor escapes quotes in both slots', () => {
@@ -160,27 +156,15 @@ test('appleScriptFor escapes quotes in both slots', () => {
   assert.ok(script.includes(String.raw`display notification "and \\ done"`))
 })
 
-test('afplayArgs clamps the volume to 0..1 with two decimals', () => {
-  assert.deepEqual(afplayArgs('/s/bounce.wav', 0.85), ['-v', '0.85', '/s/bounce.wav'])
-  assert.equal(afplayArgs('/s/bounce.wav', 2)[1], '1.00')
-  assert.equal(afplayArgs('/s/bounce.wav', -1)[1], '0.00')
-  assert.equal(afplayArgs('/s/bounce.wav', 0.333)[1], '0.33')
-  assert.equal(afplayArgs('/s/bounce.wav', Number.NaN)[1], '1.00')
-  assert.equal(afplayArgs('/s/bounce.wav', Number.POSITIVE_INFINITY)[1], '1.00')
-  assert.equal(afplayArgs('/s/bounce.wav')[1], '1.00')
-  assert.equal(afplayArgs('/s/bounce.wav', 0.85)[2], '/s/bounce.wav')
+test('appleScriptFor names the installed cue when a sound is set', () => {
+  const script = appleScriptFor({ ...REQUEST, soundName: 'dsh-attentive-completed' })
+  assert.ok(script.endsWith(' sound name "dsh-attentive-completed"'))
 })
 
-test('parseDndDefaults reads the boolean-ish tokens', () => {
-  for (const on of ['1', 'true', 'TRUE', 'yes', 'on', 'enabled', ' 1 \n']) {
-    assert.equal(parseDndDefaults(on), true, `${JSON.stringify(on)} is on`)
-  }
-  for (const off of ['0', 'false', 'no', 'off', '', 'garbage', '2', 'enabled!', 'true garbage']) {
-    assert.equal(parseDndDefaults(off), false, `${JSON.stringify(off)} is not on`)
-  }
-  assert.equal(parseDndDefaults(undefined), false)
+test('appleScriptFor omits the sound clause when the cue is silent', () => {
+  assert.equal(appleScriptFor({ ...REQUEST, soundName: '' }).includes('sound name'), false)
+  assert.equal(appleScriptFor(REQUEST).includes('sound name'), false)
 })
-
 // ---------------------------------------------------------------------------
 // Windows: pure builders
 // ---------------------------------------------------------------------------
@@ -194,7 +178,7 @@ test('powerShellQuote doubles apostrophes and keeps spaces', () => {
 
 test('escapeXml turns the five XML specials into entities', () => {
   assert.equal(escapeXml(`&<>"'`), '&amp;&lt;&gt;&quot;&apos;')
-  assert.equal(escapeXml('修 dotfiles & 73 项'), '修 dotfiles &amp; 73 项')
+  assert.equal(escapeXml('Sync & 73 checks'), 'Sync &amp; 73 checks')
   assert.equal(escapeXml(undefined), '')
 })
 
@@ -209,8 +193,8 @@ test('toastScript carries the toast path, the balloon fallback and the app id', 
   assert.ok(script.includes('ShowBalloonTip(8000,'))
   assert.ok(script.includes('Start-Sleep -Milliseconds 8000'))
   assert.ok(script.includes('$balloon.Dispose()'))
-  assert.ok(script.includes('修 dotfiles'), 'the title reaches both paths')
-  assert.ok(script.includes('改完了，73 项全过。'), 'the body reaches both paths')
+  assert.ok(script.includes('Sync config files'), 'the title reaches both paths')
+  assert.ok(script.includes('Done: all 73 checks passed.'), 'the body reaches both paths')
 })
 
 test('toastScript XML-escapes the toast and keeps the balloon text plain', () => {
@@ -230,19 +214,6 @@ test('toastScript survives an apostrophe in the text', () => {
   assert.ok(script.includes('<text>It&apos;s fine</text>'))
 })
 
-test('parseToastsEnabled keeps the polarity reg reports', () => {
-  // REG_DWORD 0 = toasts switched off globally = Focus Assist is on.
-  assert.equal(parseToastsEnabled(regOutput('0x0')), true)
-  assert.equal(parseToastsEnabled(regOutput('0x1')), false)
-  assert.equal(parseToastsEnabled('NOC_GLOBAL_SETTING_TOASTS_ENABLED    REG_DWORD    0'), true)
-  assert.equal(parseToastsEnabled('NOC_GLOBAL_SETTING_TOASTS_ENABLED    REG_DWORD    1'), false)
-  // Unreadable answers must not be read as either state.
-  assert.equal(parseToastsEnabled(''), undefined)
-  assert.equal(parseToastsEnabled('garbage'), undefined)
-  assert.equal(parseToastsEnabled(regOutput('0x2')), undefined)
-  assert.equal(parseToastsEnabled(undefined), undefined)
-})
-
 test('soundPlayerCommand quotes the path for PowerShell', () => {
   assert.equal(
     soundPlayerCommand(String.raw`C:\Users\me\a b.wav`),
@@ -259,7 +230,7 @@ test('soundPlayerCommand quotes the path for PowerShell', () => {
 // ---------------------------------------------------------------------------
 
 test('darwin notify reports a successful osascript', async () => {
-  const backend = createDarwinBackend({ osascript: '/bin/true' })
+  const backend = createDarwinBackend({ osascript: succeeding() })
   try {
     const result = await backend.notify(REQUEST, {})
     assert.equal(result.ok, true)
@@ -281,7 +252,7 @@ test('darwin notify runs osascript -e with the display-notification script', asy
   const argv = recorded(osascript)
   assert.equal(argv[0], '-e')
   assert.ok(argv[1].startsWith('display notification "'))
-  assert.ok(argv[1].includes('with title "修 dotfiles"'))
+  assert.ok(argv[1].includes('with title "Sync config files"'))
   assert.equal(argv.length, 2)
 })
 
@@ -298,7 +269,7 @@ test('darwin notify reports a non-zero exit and its stderr', async () => {
 })
 
 test('darwin notify reports a quiet non-zero exit', async () => {
-  const backend = createDarwinBackend({ osascript: '/bin/false' })
+  const backend = createDarwinBackend({ osascript: quietlyFailing() })
   try {
     const result = await backend.notify(REQUEST, {})
     assert.equal(result.ok, false)
@@ -320,100 +291,44 @@ test('darwin notify reports a missing executable instead of throwing', async () 
   }
 })
 
-test('darwin dndEnabled probes the Notification Centre preference', async () => {
-  const defaults = recorder()
-  const probe = createDarwinBackend({ defaults })
-  try {
-    await probe.dndEnabled({})
-  } finally {
-    probe.dispose()
-  }
-  assert.deepEqual(recorded(defaults), [
-    '-currentHost', 'read', 'com.apple.notificationcenterui', 'doNotDisturb',
-  ])
-
-  const on = createDarwinBackend({ defaults: printing('1') })
-  const off = createDarwinBackend({ defaults: printing('0') })
-  const garbage = createDarwinBackend({ defaults: printing('surprise') })
-  try {
-    assert.deepEqual(await on.dndEnabled({}), { on: true, probe: 'defaults' })
-    assert.deepEqual(await off.dndEnabled({}), { on: false, probe: 'defaults' })
-    // Unreadable output is "not on": a broken probe must never mute a cue.
-    assert.deepEqual(await garbage.dndEnabled({}), { on: false, probe: 'defaults' })
-  } finally {
-    on.dispose()
-    off.dispose()
-    garbage.dispose()
-  }
-})
-
-test('darwin dndEnabled reports a probe failure without claiming dnd', async () => {
-  const failed = createDarwinBackend({ defaults: '/bin/false' })
-  const missing = createDarwinBackend({ defaults: '/nonexistent/defaults' })
-  try {
-    assert.deepEqual(await failed.dndEnabled({}), { on: false, probe: 'defaults', failure: { code: 1 } })
-    const result = await missing.dndEnabled({})
-    assert.equal(result.on, false)
-    assert.equal(result.probe, 'defaults')
-    assert.match(result.failure?.error ?? '', /ENOENT/)
-  } finally {
-    failed.dispose()
-    missing.dispose()
-  }
-})
-
-test('darwin playCue runs afplay -v with a clamped volume', async () => {
-  const afplay = recorder()
-  const backend = createDarwinBackend({ afplay })
-  try {
-    const result = await backend.playCue('/sounds/bounce.wav', 0.5, {})
-    assert.equal(result.ok, true)
-  } finally {
-    backend.dispose()
-  }
-  assert.deepEqual(recorded(afplay), ['-v', '0.50', '/sounds/bounce.wav'])
-})
-
-test('darwin playCue reports a failing afplay', async () => {
-  const backend = createDarwinBackend({ afplay: '/bin/false' })
-  try {
-    const result = await backend.playCue('/sounds/bounce.wav', 0.85, {})
-    assert.equal(result.ok, false)
-    assert.equal(result.code, 1)
-  } finally {
-    backend.dispose()
-  }
-})
-
-test('darwin playCue beeps for a format afplay cannot decode', async () => {
+test('darwin notify carries the cue as a sound name in the AppleScript', async () => {
   const osascript = recorder()
-  // afplay is deliberately missing: reaching it would fail the call.
-  const backend = createDarwinBackend({ afplay: '/nonexistent/afplay', osascript })
+  const backend = createDarwinBackend({ osascript })
   try {
-    assert.equal((await backend.playCue('/sounds/bounce.ogg', 0.85, {})).ok, true)
+    assert.equal((await backend.notify({ ...REQUEST, soundName: 'dsh-attentive-completed' }, {})).ok, true)
   } finally {
     backend.dispose()
   }
-  assert.deepEqual(recorded(osascript), ['-e', 'beep'])
+  const script = recorded(osascript)[1]
+  assert.ok(script.includes(' sound name "dsh-attentive-completed"'))
 })
 
-test('darwin playCue sends .WAV through afplay, not the beep', async () => {
-  const afplay = recorder()
-  const backend = createDarwinBackend({ afplay, osascript: '/nonexistent/osascript' })
+test('the darwin backend carries the cue and has no player', () => {
+  const backend = createDarwinBackend({ osascript: succeeding() })
   try {
-    assert.equal((await backend.playCue('/sounds/bounce.WAV', 0.85, {})).ok, true)
+    assert.equal(backend.soundInNotification, true)
+    assert.equal(backend.playCue, undefined)
   } finally {
     backend.dispose()
   }
-  assert.equal(recorded(afplay)[0], '-v')
 })
 
+test('darwin notify posts an empty body as an empty quoted string', async () => {
+  const osascript = recorder()
+  const backend = createDarwinBackend({ osascript })
+  try {
+    assert.equal((await backend.notify({ ...REQUEST, body: '' }, {})).ok, true)
+  } finally {
+    backend.dispose()
+  }
+  assert.ok(recorded(osascript)[1].includes('display notification "" with title'))
+})
 // ---------------------------------------------------------------------------
 // Windows: the spawn path
 // ---------------------------------------------------------------------------
 
 test('win32 notify reports a successful powershell', async () => {
-  const backend = createWindowsBackend({ powershell: '/bin/true' })
+  const backend = createWindowsBackend({ powershell: succeeding() })
   try {
     const result = await backend.notify(REQUEST, {})
     assert.equal(result.ok, true)
@@ -436,11 +351,11 @@ test('win32 notify runs one -Command script with both delivery paths', async () 
   assert.equal(argv.length, 6)
   assert.ok(argv[5].includes('ToastNotificationManager'))
   assert.ok(argv[5].includes('System.Windows.Forms.NotifyIcon'))
-  assert.ok(argv[5].includes('修 dotfiles'))
+  assert.ok(argv[5].includes('Sync config files'))
 })
 
 test('win32 notify reports a failing powershell', async () => {
-  const backend = createWindowsBackend({ powershell: '/bin/false' })
+  const backend = createWindowsBackend({ powershell: quietlyFailing() })
   try {
     const result = await backend.notify(REQUEST, {})
     assert.equal(result.ok, false)
@@ -450,60 +365,11 @@ test('win32 notify reports a failing powershell', async () => {
   }
 })
 
-test('win32 dndEnabled queries the notifications registry value', async () => {
-  const reg = recorder()
-  const backend = createWindowsBackend({ reg })
-  try {
-    await backend.dndEnabled({})
-  } finally {
-    backend.dispose()
-  }
-  assert.deepEqual(recorded(reg), [
-    'query',
-    String.raw`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings`,
-    '/v',
-    'NOC_GLOBAL_SETTING_TOASTS_ENABLED',
-  ])
-})
-
-test('win32 dndEnabled maps the toasts switch to do-not-disturb', async () => {
-  const suppressed = createWindowsBackend({ reg: printing(regOutput('0x0')) })
-  const allowed = createWindowsBackend({ reg: printing(regOutput('0x1')) })
-  const unreadable = createWindowsBackend({ reg: printing('no such value') })
-  try {
-    assert.deepEqual(await suppressed.dndEnabled({}), { on: true, probe: 'reg' })
-    assert.deepEqual(await allowed.dndEnabled({}), { on: false, probe: 'reg' })
-    const result = await unreadable.dndEnabled({})
-    assert.equal(result.on, false)
-    assert.equal(result.probe, 'reg')
-    assert.match(result.failure?.error ?? '', /NOC_GLOBAL_SETTING_TOASTS_ENABLED/)
-  } finally {
-    suppressed.dispose()
-    allowed.dispose()
-    unreadable.dispose()
-  }
-})
-
-test('win32 dndEnabled reports a failing reg without claiming dnd', async () => {
-  const failed = createWindowsBackend({ reg: '/bin/false' })
-  const missing = createWindowsBackend({ reg: '/nonexistent/reg' })
-  try {
-    assert.deepEqual(await failed.dndEnabled({}), { on: false, probe: 'reg', failure: { code: 1 } })
-    const result = await missing.dndEnabled({})
-    assert.equal(result.on, false)
-    assert.equal(result.probe, 'reg')
-    assert.match(result.failure?.error ?? '', /ENOENT/)
-  } finally {
-    failed.dispose()
-    missing.dispose()
-  }
-})
-
 test('win32 playCue plays a WAV through SoundPlayer', async () => {
   const powershell = recorder()
   const backend = createWindowsBackend({ powershell })
   try {
-    assert.equal((await backend.playCue(String.raw`C:\Sounds\bounce.wav`, 0.85, {})).ok, true)
+    assert.equal((await backend.playCue(String.raw`C:\Sounds\bounce.wav`, {})).ok, true)
   } finally {
     backend.dispose()
   }
@@ -516,7 +382,7 @@ test('win32 playCue falls back to the system asterisk for non-WAV cues', async (
   const powershell = recorder()
   const backend = createWindowsBackend({ powershell })
   try {
-    assert.equal((await backend.playCue('/sounds/bounce.ogg', 0.85, {})).ok, true)
+    assert.equal((await backend.playCue('/sounds/bounce.ogg', {})).ok, true)
   } finally {
     backend.dispose()
   }
@@ -524,14 +390,73 @@ test('win32 playCue falls back to the system asterisk for non-WAV cues', async (
 })
 
 test('win32 playCue reports a failing powershell', async () => {
-  const backend = createWindowsBackend({ powershell: '/bin/false' })
+  const backend = createWindowsBackend({ powershell: quietlyFailing() })
   try {
-    const result = await backend.playCue(String.raw`C:\Sounds\bounce.wav`, 0.85, {})
+    const result = await backend.playCue(String.raw`C:\Sounds\bounce.wav`, {})
     assert.equal(result.ok, false)
     assert.equal(result.code, 1)
   } finally {
     backend.dispose()
   }
+})
+
+// ---------------------------------------------------------------------------
+// Linux: the spawn path
+// ---------------------------------------------------------------------------
+
+test('linux notify spawns notify-send with the documented argv', async () => {
+  const command = recorder()
+  const backend = createLinuxBackend()
+  try {
+    assert.equal((await backend.notify(REQUEST, { command })).ok, true)
+  } finally {
+    backend.dispose()
+  }
+  assert.deepEqual(recorded(command), [
+    '-a', 'DeepSeek Harness', '-u', 'normal', '-t', '8000', '-i', '/path/to/icons/ok.png', '--',
+    'Sync config files', 'Done: all 73 checks passed.',
+  ])
+})
+
+test('linux notify hands the cue to the notification service', async () => {
+  const command = recorder()
+  const backend = createLinuxBackend()
+  try {
+    assert.equal(backend.soundInNotification, true, 'the cue rides inside the popup')
+    assert.equal(backend.cueFormat, 'wav', 'the daemon gets the uncompressed sibling')
+    assert.equal(backend.playCue, undefined, 'no audio player is spawned')
+    assert.equal(
+      (await backend.notify({ ...REQUEST, withSound: true, cueFile: '/sounds/bounce.wav' }, { command })).ok,
+      true,
+    )
+  } finally {
+    backend.dispose()
+  }
+  const argv = recorded(command)
+  const hint = argv.indexOf('--hint')
+  assert.ok(hint >= 0, 'the sound travels as a freedesktop hint')
+  assert.equal(argv[hint + 1], 'string:sound-file:/sounds/bounce.wav')
+  assert.ok(hint < argv.indexOf('--'), 'the hint stays before the option terminator')
+})
+
+test('linux notify stays silent without a cue file or when muted', async () => {
+  const withoutFile = recorder()
+  const backend = createLinuxBackend()
+  try {
+    await backend.notify({ ...REQUEST, withSound: true, cueFile: '' }, { command: withoutFile })
+  } finally {
+    backend.dispose()
+  }
+  assert.equal(recorded(withoutFile).includes('--hint'), false, 'no cue, no hint')
+
+  const muted = recorder()
+  const second = createLinuxBackend()
+  try {
+    await second.notify({ ...REQUEST, withSound: false, cueFile: '/sounds/bounce.wav' }, { command: muted })
+  } finally {
+    second.dispose()
+  }
+  assert.equal(recorded(muted).includes('--hint'), false, 'muted, no hint')
 })
 
 // ---------------------------------------------------------------------------
@@ -554,8 +479,8 @@ test('dispose kills a cue player the backend still owns', async () => {
 })
 
 test('dispose is safe twice, and a disposed backend still works', async () => {
-  const darwin = createDarwinBackend({ osascript: '/bin/true' })
-  const windows = createWindowsBackend({ powershell: '/bin/true' })
+  const darwin = createDarwinBackend({ osascript: succeeding() })
+  const windows = createWindowsBackend({ powershell: succeeding() })
   darwin.dispose()
   darwin.dispose()
   windows.dispose()
@@ -577,9 +502,19 @@ test('createBackend dispatches on the platform name', () => {
   assert.equal(createBackend('linux').id, 'linux')
   // Unknown platforms fall back to the POSIX implementation.
   assert.equal(createBackend('freebsd').id, 'linux')
-  for (const platform of ['darwin', 'win32']) {
+  for (const platform of ['linux', 'darwin', 'win32']) {
     const backend = createBackend(platform)
     assert.equal(backend.cueFormat, 'wav', `${platform} needs uncompressed cues`)
     backend.dispose()
   }
+  const linux = createBackend('linux')
+  assert.equal(linux.soundInNotification, true, 'the Linux backend carries its cue')
+  linux.dispose()
+})
+
+test('executableName appends the Windows suffix only', () => {
+  assert.equal(executableName('lark-cli', 'win32'), 'lark-cli.exe')
+  assert.equal(executableName('lark-cli', 'linux'), 'lark-cli')
+  assert.equal(executableName('lark-cli', 'darwin'), 'lark-cli')
+  assert.equal(executableName('lark-cli'), process.platform === 'win32' ? 'lark-cli.exe' : 'lark-cli')
 })

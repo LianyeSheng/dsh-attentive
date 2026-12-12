@@ -54,3 +54,24 @@ Re-record a pair with `python3 .agents/se/scripts/docs/verify_translation_pairin
 
 **Dispatch with disjoint scopes.** The lead keeps planning, integration, the final diff and acceptance; a subagent report is evidence to verify, and completion is verification, independent review and delivery.
 <!-- se-tools:end component=process -->
+
+<!-- repo-specific:release -->
+## Release synchronization
+
+**A merge is not delivery until npm has the package.** This repository's release sequence is fixed: open the pull request, merge it formally, then publish the merged version to npm in the same piece of work. Never publish from an unmerged branch or a working tree.
+
+**Publish exactly what was merged.** Run `pnpm publish` from the merged `main` commit; `prepublishOnly` rebuilds `dist/`. The version in `package.json` must not already exist on the registry — bump it in the pull request when needed — and after publishing, verify that the registry reports that version (`npm view dsh-attentive@<version> version`) before calling the release done. If publishing fails, report the blocker; the merge alone is not delivery.
+
+**Authorization stays separate.** Push, merge and publish each need their own explicit human approval; this rule fixes their order, it does not grant any of them.
+
+<!-- repo-specific:platform-layout -->
+## Platform layout
+
+**Platform specializations live under `src/platform/<id>/`.** The directory name is the `process.platform` value (`linux`, `darwin`, `win32`), and its `index.ts` exports the backend factory. Pure command/script builders and platform-only assets stay in sibling files of the same directory (`args.ts`, `script.ts`, `sounds.ts`, `icons.ts`).
+
+`src/` holds the contract (`src/platform/types.ts`), the shared helpers directly under `src/platform/` (`index.ts` dispatch, `run.ts`, `executable.ts`) and the platform-independent logic; it never branches on the operating system. A platform that must install or resolve something before a notification goes out implements an optional `DesktopBackend` hook (`installCues`, `prepareIcons`) instead of core growing a branch.
+
+<!-- repo-specific:test-language -->
+## Test language
+
+Tests follow [the general code style contract](/.agents/se/contracts/general-code-style.md): code, test names, comments and fixtures are English, and fixtures use neutral placeholders rather than values from one machine. Chinese strings stay only as localized test data for the zh copy and locale-resolution tests.

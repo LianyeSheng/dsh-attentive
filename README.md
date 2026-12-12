@@ -22,7 +22,7 @@ It is built for the moment an agent runs for minutes and you switch to another w
 - **One notice per turn** — the `notify` tool picks the text; a turn-end fallback covers a model that forgets, without speaking twice.
 - **Approval and question aware** — a turn blocked on your decision gets the attention cue instead of a silent completion.
 - **Optional Feishu / Lark channel** — works through the DSH Connectors plugin and the signed-in `lark-cli`; it follows the same gate as the popup.
-- **Linux, macOS and Windows** — `notify-send` and a notification daemon on Linux (X11 or Wayland), `osascript` on macOS, native toast on Windows.
+- **Linux, macOS and Windows** — `notify-send` and a notification daemon on Linux (X11 or Wayland), `osascript` with a named sound installed into `~/Library/Sounds` on macOS, native toast on Windows.
 - **Team-safe** — only the lead of an agent tree can notify; delegated workers cannot pop notifications of their own.
 
 If you run DSH headless, over SSH or on a remote box, the Feishu channel is often the only reminder that can reach you.
@@ -49,7 +49,7 @@ IM notifications follow the same rules. This feature requires the DeepSeek Harne
 
 Send this to DSH:
 
-> Install the dsh-attentive plugin into the current profile from npm: add `dsh-attentive`, then restart DSH and refresh the page when it is done. If npm is slow or cannot be reached in your region, configure a local npm mirror (for example `https://registry.npmmirror.com`) first.
+> Install the dsh-attentive plugin into the current profile from npm: add `dsh-attentive`, then remind the user to refresh the page when it is done. If npm is slow or cannot be reached in your region, configure a local npm mirror (for example `https://registry.npmmirror.com`) first.
 
 DSH installs the published package; the npm tarball already contains `dist/`, so no build-script approval is needed.
 
@@ -86,11 +86,13 @@ Then choose "Add plugin → Local directory" on the Plugins page, or point `plug
 
 | Platform | Needs | Notes |
 | --- | --- | --- |
-| Linux | `notify-send` (libnotify), a notification daemon (mako / dunst / swaync / Quickshell) and session D-Bus; a player such as `paplay`, `pw-play`, `ffplay`, `mpv` or `aplay` for sound | The only platform with a custom notification icon and app name. |
-| macOS | The built-in `osascript`, `defaults` and `afplay` | No custom notification icon; cue and text only. |
+| Linux | `notify-send` (libnotify), a notification daemon (mako / dunst / swaync / Quickshell) and session D-Bus | `notify-send -a` sets the application name. The cue is a `sound-file` hint: a daemon that ignores it (mako, for example) shows a silent popup, and the plugin never plays audio itself. |
+| macOS | macOS 14+; the built-in `osascript` | The popup names its sound: activation copies the cues into `~/Library/Sounds`, and macOS applies Focus to the popup and its sound. The popup is attributed to Script Editor, and a custom notification icon is not available. |
 | Windows | The built-in PowerShell and .NET | No custom notification icon; Toast on Windows 10/11, tray balloon on Windows 8 and Server Core. |
 
 The plugin declares support for `linux`, `darwin` and `win32`; DSH refuses to install it elsewhere. The Linux fallback in the code is not a support promise.
+
+On macOS the plugin needs no build tools and no extra installation: `osascript` ships with the system, and the only files it writes are the three cue copies under `~/Library/Sounds`.
 
 **Note: the Windows platform has not been tested.**
 

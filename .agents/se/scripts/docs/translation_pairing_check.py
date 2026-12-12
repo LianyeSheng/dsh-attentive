@@ -2,8 +2,8 @@
 """Check engine and report renderer for the bilingual pairing gate.
 
 Gate output follows this repository's convention: every finding carries four
-parts (发现 / 期望 / 修复 / 契约), and every run - including a green one - ends
-with the unchecked-items declaration.
+parts — finding, expected, fix and contract, using the gate's Chinese labels —
+and every run - including a green one - ends with the unchecked-items declaration.
 """
 
 from __future__ import annotations
@@ -113,6 +113,12 @@ class Corpus:
     is_pair_source: object
 
 
+def _is_nested_checkout(directory: str) -> bool:
+    """A directory carrying its own .git entry is a separate checkout."""
+
+    return os.path.lexists(os.path.join(directory, '.git'))
+
+
 def walk(root: str) -> list:
     out: list = []
 
@@ -130,6 +136,8 @@ def walk(root: str) -> list:
                 is_directory = False
             if is_directory:
                 if entry.name in NON_SOURCE_DIRECTORIES:
+                    continue
+                if _is_nested_checkout(os.path.join(absolute, entry.name)):
                     continue
                 visit(child)
                 continue

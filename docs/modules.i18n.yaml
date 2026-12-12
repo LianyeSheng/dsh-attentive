@@ -9,32 +9,32 @@
   en: 04160da10bdee081
   zh: 1a10e363f342c1f2
 /module-technical-design/cross-module-contracts:
-  en: 46280341a7f84028
-  zh: f7ba903a58e48b99
+  en: 68d5487e1dc2485e
+  zh: f52e4b10f6794e2c
 /module-technical-design/config-ts:
-  en: 9d24a98290974408
-  zh: b2c2040029f9bc0e
+  en: 2de8cda5c76ba314
+  zh: d0ad516c53411a5b
 /module-technical-design/turn-ts:
-  en: d329586bac3962f7
-  zh: c4ee9c3e3a1abf3b
+  en: 48db703ec5041b51
+  zh: 598e9c79b8471ca4
 /module-technical-design/delivery-ts:
-  en: 6da7ae91d4f7b62e
-  zh: e362a478d6e19e54
+  en: 6122a12ab2118de6
+  zh: a40139250c261709
 /module-technical-design/presence-ts:
   en: f9f6dad58a4c3106
   zh: 390943e6611ef799
 /module-technical-design/tool-ts:
-  en: c5d04251bd02470b
-  zh: 6e0113b10c15475c
+  en: 4ce91210375f3657
+  zh: 817472ba9ffd246e
 /module-technical-design/notify-ts:
-  en: bf0fdf654ae043a8
-  zh: e0a3098ed53bdfd6
+  en: efa457e34bee7416
+  zh: bd61dcde40788726
 /module-technical-design/i18n-types-d-ts-i18n-ts-and-language-ts:
-  en: 9cd3cd3269a46394
-  zh: bd1dd53197bce9f3
-/module-technical-design/cues-ts-and-icons-ts:
-  en: b5841dcca5bf17fb
-  zh: 442ddea6d72ef27b
+  en: 0d5fff02af48ba5e
+  zh: 90a083f9a980067e
+/module-technical-design/cues-ts:
+  en: 5ee84952d5c9ecf0
+  zh: 32d9f86e67425983
 /module-technical-design/text-ts:
   en: 849b77de341ee5de
   zh: 0450e27a8d1640bb
@@ -48,8 +48,8 @@
   en: 7481b882cf37ea9c
   zh: 7744ab7c6e1d3998
 /module-technical-design/log-events-and-fields:
-  en: be9a756ddabb1eb0
-  zh: ce263b6990b5c7f1
+  en: 96515b3b59c936fb
+  zh: 9b0e1f5ea341a607
 /module-technical-design/pointers-to-the-other-halves:
-  en: da38d5a4329f0a03
-  zh: 05cf4e255ad14561
+  en: e6e7ebb019672dc5
+  zh: 1f02e5ccc1e911ee
