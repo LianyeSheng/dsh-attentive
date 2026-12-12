@@ -35,7 +35,7 @@ const en = notificationText('en')
  */
 function say(row) {
   if (typeof row !== 'function') return row
-  return row({ tool: 'bash', reason: '要执行删除', level: 'success', sound: true })
+  return row({ tool: 'bash', reason: 'delete 3 files', level: 'success', sound: true })
 }
 
 test('both languages carry every notification sentence, and they differ', () => {
@@ -74,14 +74,14 @@ test('resolveOptions keeps defaults and ignores malformed overrides', () => {
   const options = resolveOptions({
     enabled: false,
     soundEnabled: false,
-    titleCompleted: '搞定',
+    titleCompleted: 'Ship it',
     notifyOnError: 'yes',
     detailMaxChars: -3,
     unknownKey: 1,
   })
   assert.equal(options.enabled, false)
   assert.equal(options.soundEnabled, false)
-  assert.equal(options.titleCompleted, '搞定')
+  assert.equal(options.titleCompleted, 'Ship it')
   assert.equal(options.notifyOnError, true, 'non-boolean override falls back')
   assert.equal(options.detailMaxChars, DEFAULTS.detailMaxChars, 'negative override falls back')
   assert.equal('unknownKey' in options, false)
@@ -116,13 +116,13 @@ test('a completed turn carries the last reply and the session label', () => {
   const options = resolveOptions({})
   const plan = planNotification(
     { kind: 'completed' },
-    { label: '把 dotfiles 同步到另一台机器', detail: '已经装好了，重启后生效。' },
+    { label: 'Sync dotfiles to the other machine', detail: 'Installed; restart to apply.' },
     options,
-    zh,
+    en,
   )
   assert.deepEqual(plan, {
-    title: '把 dotfiles 同步到另一台机器',
-    body: '已经装好了，重启后生效。',
+    title: 'Sync dotfiles to the other machine',
+    body: 'Installed; restart to apply.',
     sound: 'completed',
   })
 })
@@ -174,10 +174,10 @@ test('a failure with no message falls back to the language’s own sentence', ()
 })
 
 test('a pinned title replaces the Session title; empty keeps it', () => {
-  const snapshot = { label: '修 notify 插件', detail: '好了' }
-  const pinned = planNotification({ kind: 'completed' }, snapshot, resolveOptions({ titleCompleted: 'DSH 完成工作' }), zh)
-  assert.equal(pinned.title, 'DSH 完成工作', 'the configured headline wins')
-  assert.equal(planNotification({ kind: 'error' }, snapshot, resolveOptions({}), zh).title, '修 notify 插件')
+  const snapshot = { label: 'Fix the notify plugin', detail: 'done' }
+  const pinned = planNotification({ kind: 'completed' }, snapshot, resolveOptions({ titleCompleted: 'DSH is done' }), en)
+  assert.equal(pinned.title, 'DSH is done', 'the configured headline wins')
+  assert.equal(planNotification({ kind: 'error' }, snapshot, resolveOptions({}), en).title, 'Fix the notify plugin')
 })
 
 test('disabled outcomes stay silent', () => {
@@ -385,22 +385,22 @@ test('the connector options are defaulted and live too', () => {
 })
 
 test('each slot keeps its default unless the lead writes one', () => {
-  const planned = { title: '修 dotfiles 的 notify 插件', body: '改完了 47 项测试全过', sound: 'completed' }
+  const planned = { title: 'The notify plugin for dotfiles', body: 'Done: all 47 tests pass', sound: 'completed' }
   assert.deepEqual(composeNotification(planned, {}, planned.sound), planned, 'no override: both defaults')
   assert.deepEqual(composeNotification(planned, { title: '', body: '' }, planned.sound), planned, 'empty strings mean default')
-  assert.deepEqual(composeNotification(planned, { title: '索引已重建' }, 'error'), {
-    title: '索引已重建',
-    body: '改完了 47 项测试全过',
+  assert.deepEqual(composeNotification(planned, { title: 'Index rebuilt' }, 'error'), {
+    title: 'Index rebuilt',
+    body: 'Done: all 47 tests pass',
     sound: 'error',
   }, 'a title alone keeps the default body and takes the lead cue')
-  assert.deepEqual(composeNotification(planned, { body: '共 4210 个文件' }, 'success'), {
-    title: '修 dotfiles 的 notify 插件',
-    body: '共 4210 个文件',
+  assert.deepEqual(composeNotification(planned, { body: '4210 files total' }, 'success'), {
+    title: 'The notify plugin for dotfiles',
+    body: '4210 files total',
     sound: 'success',
   }, 'a body alone keeps the Session title')
-  assert.deepEqual(composeNotification(null, { body: '## 结论\n**全过**' }, 'error'), {
+  assert.deepEqual(composeNotification(null, { body: '## Result\n**all pass**' }, 'error'), {
     title: FALLBACK_TITLE,
-    body: '结论 全过',
+    body: 'Result all pass',
     sound: 'error',
   }, 'without a plan the slots fall back to the last headline and the plan cue decides the rest')
 })

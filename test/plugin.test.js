@@ -14,12 +14,12 @@ import { resolveIcons } from '../dist/platform/linux/icons.js'
  * platform — no popup, no sound, and no platform-dependent cue path (macOS
  * swaps `.ogg` for `.wav`).
  *
- * The fixture pins `language: 'zh'` so the plugin's own sentences do not depend
+ * The fixture pins `language: 'en'` so the plugin's own sentences do not depend
  * on the machine's `LANG`; a test that is about the language passes its own
  * value (and, for the automatic path, the DSH services below).
  *
- * Chinese text appears only where a test verifies the plugin's zh copy or an
- * explicit language choice; the general input fixtures are English.
+ * Fixtures are English; Chinese text appears only where a test verifies the
+ * plugin's zh copy or an explicit language choice.
  *
  * `claiming` registers a waterfall answerer that claims the request, before the
  * plugin is activated: DSH's Web app does exactly that through its Remote
@@ -126,7 +126,7 @@ function harness(
   if (cueSounds !== undefined) deps.cueSounds = cueSounds
   activate(
     ctx,
-    { command: 'true', enabled: true, debugLog: log, language: 'zh', ...config },
+    { command: 'true', enabled: true, debugLog: log, language: 'en', ...config },
     deps,
   )
   return {
@@ -439,13 +439,13 @@ test('an approval request uses the attention cue', async () => {
   const app = harness({})
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
-  app.emit('approval/request', { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }, () => Promise.resolve('allowed-once'))
+  app.emit('approval/request', { agent, toolName: 'bash', displayReason: { en: 'Delete 3 files' } }, () => Promise.resolve('allowed-once'))
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
   app.dispose()
 
   const sent = records.find((record) => record.event === 'sent')
   assert.equal(sent.title, 'Clean up the old logs')
-  assert.equal(sent.body, '工具：bash；要执行删除')
+  assert.equal(sent.body, 'bash — Delete 3 files')
   assert.match(sent.icon, /icons\/attention\.png$/)
   const played = records.find((record) => record.event === 'sound-played')
   assert.match(played.file, /sounds\/spring\.ogg$/)
@@ -455,7 +455,7 @@ test('an approval reaches the observer past a claiming bridge registered first',
   const app = harness({}, { claiming: { 'approval/request': 'allowed-once' } })
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
-  const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
+  const request = { agent, toolName: 'bash', displayReason: { en: 'Delete 3 files' } }
   const outcome = await app.waterfall('approval/request', request, () => Promise.resolve('unavailable'))
   assert.equal(outcome, 'allowed-once', 'the claiming answerer still owns the decision')
   const records = await waitForEvents(app.log, ['sent', 'sound-played'])
@@ -463,7 +463,7 @@ test('an approval reaches the observer past a claiming bridge registered first',
 
   const sent = records.find((record) => record.event === 'sent')
   assert.equal(sent.title, 'Clean up the old logs')
-  assert.equal(sent.body, '工具：bash；要执行删除')
+  assert.equal(sent.body, 'bash — Delete 3 files')
   assert.match(sent.icon, /icons\/attention\.png$/)
 })
 
@@ -594,40 +594,40 @@ test('a repeat call replaces the earlier reminder and reports the call count', a
   const tool = app.tools.get('notify')
   assert.match(tool.description, /Only one decision is kept per turn/)
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 30 } })
-  const first = await tool.execute({ title: '第一次', body: '甲' }, { agent: { id: 's1' } })
+  const first = await tool.execute({ title: 'First', body: 'A' }, { agent: { id: 's1' } })
   assert.equal(first.call, 1, 'the first call is counted')
   assert.equal(first.previous, undefined, 'nothing precedes the first call')
   assert.equal('previous' in first, false, 'the absent field is omitted, not undefined')
   assert.equal(receipt(tool, first), 'Queued: sent when the turn ends (success, with sound)')
 
-  const second = await tool.execute({ title: '第二次', body: '乙' }, { agent: { id: 's1' } })
+  const second = await tool.execute({ title: 'Second', body: 'B' }, { agent: { id: 's1' } })
   assert.equal(second.call, 2)
-  assert.deepEqual(second.previous, { skip: false, title: '第一次', body: '甲' })
+  assert.deepEqual(second.previous, { skip: false, title: 'First', body: 'A' })
   const line = receipt(tool, second)
   assert.match(line, /This is call 2 in this turn/)
-  assert.match(line, /previous title: “第一次”, previous body: “甲”/)
+  assert.match(line, /previous title: “First”, previous body: “A”/)
 
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 30, reason: { kind: 'completed' } } })
   await waitForEvents(app.log, ['queued-send', 'sent'])
   const sent = app.read().filter((record) => record.event === 'sent')
   app.dispose()
   assert.equal(sent.length, 1, 'only one popup is sent')
-  assert.equal(sent[0].title, '第二次')
-  assert.equal(sent[0].body, '乙')
+  assert.equal(sent[0].title, 'Second')
+  assert.equal(sent[0].body, 'B')
 })
 
 test('a skip after a message clears the turn and names the replaced message', async () => {
   const app = harness({})
   const tool = app.tools.get('notify')
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 31 } })
-  await tool.execute({ title: '先提醒', body: '这条会被撤掉' }, { agent: { id: 's1' } })
+  await tool.execute({ title: 'Reminder', body: 'This will be withdrawn' }, { agent: { id: 's1' } })
 
   const value = await tool.execute({ skip: true }, { agent: { id: 's1' } })
   assert.equal(value.call, 2)
-  assert.deepEqual(value.previous, { skip: false, title: '先提醒', body: '这条会被撤掉' })
+  assert.deepEqual(value.previous, { skip: false, title: 'Reminder', body: 'This will be withdrawn' })
   const line = receipt(tool, value)
   assert.match(line, /this skip also clears the previous reminder/)
-  assert.match(line, /previous title: “先提醒”, previous body: “这条会被撤掉”/)
+  assert.match(line, /previous title: “Reminder”, previous body: “This will be withdrawn”/)
 
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 31, reason: { kind: 'completed' } } })
   await waitForEvent(app.log, 'fallback-skipped')
@@ -643,7 +643,7 @@ test('a message after a skip replaces the skip', async () => {
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 32 } })
   await tool.execute({ skip: true }, { agent: { id: 's1' } })
 
-  const value = await tool.execute({ title: '继续提醒', body: '乙' }, { agent: { id: 's1' } })
+  const value = await tool.execute({ title: 'Follow-up', body: 'B' }, { agent: { id: 's1' } })
   assert.equal(value.call, 2)
   assert.deepEqual(value.previous, { skip: true, title: '', body: '' })
   assert.match(receipt(tool, value), /replaces the previous decision, which was a skip/)
@@ -652,20 +652,20 @@ test('a message after a skip replaces the skip', async () => {
   await waitForEvents(app.log, ['queued-send', 'sent'])
   const sent = app.read().find((record) => record.event === 'sent')
   app.dispose()
-  assert.equal(sent.title, '继续提醒')
-  assert.equal(sent.body, '乙')
+  assert.equal(sent.title, 'Follow-up')
+  assert.equal(sent.body, 'B')
 })
 
 test('the notify call count resets with the next turn', async () => {
   const app = harness({})
   const tool = app.tools.get('notify')
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 33 } })
-  await tool.execute({ title: '第一轮', body: '甲' }, { agent: { id: 's1' } })
+  await tool.execute({ title: 'First round', body: 'A' }, { agent: { id: 's1' } })
   app.emit('session/event', session, { type: 'turn/end', data: { turn: 33, reason: { kind: 'completed' } } })
   await waitForEvents(app.log, ['queued-send', 'sent'])
 
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 34 } })
-  const value = await tool.execute({ title: '第二轮', body: '乙' }, { agent: { id: 's1' } })
+  const value = await tool.execute({ title: 'Second round', body: 'B' }, { agent: { id: 's1' } })
   app.dispose()
   assert.equal(value.call, 1, 'the new turn starts again at 1')
   assert.equal(value.previous, undefined)
@@ -931,13 +931,13 @@ test('the decision reminder stays until a choice is queued', async () => {
 
   app.emit('session/event', session, { type: 'turn/start', data: { turn: 12 } })
   assert.match(context.text({ session: lead }), /Notification decision pending/, 'a new turn asks again')
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '处理中' }] } } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Working' }] } } })
   assert.equal(context.text({ session: lead }), '', 'request 2 stays quiet')
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '仍在处理' }] } } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Still working' }] } } })
   assert.equal(context.text({ session: lead }), '', 'request 3 stays quiet')
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '还在处理' }] } } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Working still' }] } } })
   assert.equal(context.text({ session: lead }), '', 'request 4 stays quiet')
-  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '快好了' }] } } })
+  app.emit('session/event', session, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Almost done' }] } } })
   assert.match(context.text({ session: lead }), /Notification decision pending/, 'request 5 asks again')
   app.dispose()
 })
@@ -1066,7 +1066,7 @@ test('a watched approval is silent', async () => {
   const app = harness({}, { sessionStatus: feed.feed })
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
-  const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
+  const request = { agent, toolName: 'bash', displayReason: { en: 'Delete 3 files' } }
   feed.push('s1')
   await feed.settled()
   app.emit('approval/request', request, () => Promise.resolve('allowed-once'))
@@ -1085,7 +1085,7 @@ test('an approval speaks once the heartbeat stops', async () => {
   const app = harness({ presenceWindowMs: 30 }, { sessionStatus: feed.feed })
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   const agent = { id: 's1', session }
-  const request = { agent, toolName: 'bash', displayReason: { zh: '要执行删除' } }
+  const request = { agent, toolName: 'bash', displayReason: { en: 'Delete 3 files' } }
   feed.push('s1')
   await feed.settled()
   await settle(80)
@@ -1198,7 +1198,7 @@ test('an approval carries the queued message, and the turn end does not repeat i
   await app.tools.get('notify').execute({ title: '3 files to delete', body: 'Confirm to continue', level: 'success' }, { agent: { id: 's1' } })
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvents(app.log, ['sent', 'sound-played'])
@@ -1222,7 +1222,7 @@ test('an approval without a queued message still silences the turn-end fallback'
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvent(app.log, 'sent')
@@ -1233,7 +1233,7 @@ test('an approval without a queued message still silences the turn-end fallback'
 
   const sent = records.filter((record) => record.event === 'sent')
   assert.equal(sent.length, 1, 'the user heard the block and nothing else')
-  assert.equal(sent[0].body, '工具：bash；要执行删除', 'the blocking default body')
+  assert.equal(sent[0].body, 'bash — Delete 3 files', 'the blocking default body')
   assert.equal(records.find((record) => record.event === 'fallback-skipped').reason, 'announced')
 })
 
@@ -1243,7 +1243,7 @@ test('a decision written after the block is still sent at turn end', async () =>
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvent(app.log, 'sent')
@@ -1266,7 +1266,7 @@ test('a failure after the block still speaks', async () => {
   app.emit('session/event', session, { type: 'user/message', data: { content: [{ type: 'text', text: 'Clean up the old logs' }] } })
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvent(app.log, 'sent')
@@ -1290,7 +1290,7 @@ test('the decision reminder stops once the block already told the user', async (
   assert.match(context.text({ session: lead }), /Notification decision pending/, 'asked before the user is told')
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   await waitForEvent(app.log, 'sent')
@@ -1307,7 +1307,7 @@ test('a silent decision never silences a block', async () => {
   await app.tools.get('notify').execute({ skip: true }, { agent: { id: 's1' } })
   app.emit(
     'approval/request',
-    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } },
+    { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } },
     () => Promise.resolve('allowed-once'),
   )
   const records = await waitForEvent(app.log, 'sent')
@@ -1316,7 +1316,7 @@ test('a silent decision never silences a block', async () => {
 
   const sent = records.filter((record) => record.event === 'sent')
   assert.equal(sent.length, 1, 'a block cannot be silent')
-  assert.equal(sent[0].body, '工具：bash；要执行删除', 'the blocking default body replaces the discarded silence')
+  assert.equal(sent[0].body, 'bash — Delete 3 files', 'the blocking default body replaces the discarded silence')
 })
 
 /*
@@ -1436,7 +1436,7 @@ test('an outcome switch changed after activation applies to the next turn', asyn
 test('an approval notice follows the live attention switch', async () => {
   const notifyOnAttention = liveRef(true)
   const app = harness({ notifyOnAttention })
-  const request = { agent: { id: 's1', session }, toolName: 'bash', displayReason: { zh: '要执行删除' } }
+  const request = { agent: { id: 's1', session }, toolName: 'bash', displayReason: { en: 'Delete 3 files' } }
   app.emit('approval/request', request, () => Promise.resolve('allowed-once'))
   const first = await waitForEvent(app.log, 'sent')
   assert.equal(first.filter((record) => record.event === 'sent').length, 1)

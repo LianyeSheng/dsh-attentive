@@ -70,3 +70,8 @@ Re-record a pair with `python3 .agents/se/scripts/docs/verify_translation_pairin
 **Platform specializations live under `src/platform/<id>/`.** The directory name is the `process.platform` value (`linux`, `darwin`, `win32`), and its `index.ts` exports the backend factory. Pure command/script builders and platform-only assets stay in sibling files of the same directory (`args.ts`, `script.ts`, `sounds.ts`, `icons.ts`).
 
 `src/` holds the contract (`src/platform/types.ts`), the shared helpers directly under `src/platform/` (`index.ts` dispatch, `run.ts`, `executable.ts`) and the platform-independent logic; it never branches on the operating system. A platform that must install or resolve something before a notification goes out implements an optional `DesktopBackend` hook (`installCues`, `prepareIcons`) instead of core growing a branch.
+
+<!-- repo-specific:test-language -->
+## Test language
+
+**Tests are written in English.** Test names, assertion messages, comments and fixture data use English. Chinese strings are kept only in tests that verify the plugin's Chinese copy or Chinese locale resolution; a generic test must not use a Chinese fixture just to exercise text handling.

@@ -95,8 +95,8 @@ function quietlyFailing(code = 1) {
 
 /** One notification the way the Host hands it to a backend. */
 const REQUEST = {
-  title: '修 dotfiles',
-  body: '改完了，73 项全过。',
+  title: 'Sync dotfiles',
+  body: 'Done: all 73 checks passed.',
   icon: '/tmp/icons/ok.png',
   appName: 'DeepSeek Harness',
   urgency: 'normal',
@@ -122,9 +122,9 @@ test('escapeAppleScript flattens line breaks into one space', () => {
   assert.ok(!appleScriptFor(REQUEST).includes('\n'))
 })
 
-test('escapeAppleScript keeps CJK text untouched', () => {
-  assert.equal(escapeAppleScript('已完成，点击查看'), '已完成，点击查看')
-  assert.equal(escapeAppleScript('修 dotfiles'), '修 dotfiles')
+test('escapeAppleScript keeps non-ASCII text untouched', () => {
+  assert.equal(escapeAppleScript('café — naïve'), 'café — naïve')
+  assert.equal(escapeAppleScript('Grüße'), 'Grüße')
 })
 
 test('escapeAppleScript survives a value that is not a string', () => {
@@ -136,8 +136,8 @@ test('escapeAppleScript survives a value that is not a string', () => {
 test('appleScriptFor puts title and body in one display notification', () => {
   const script = appleScriptFor(REQUEST)
   assert.ok(script.startsWith('display notification "'))
-  assert.ok(script.includes('改完了，73 项全过。'))
-  assert.ok(script.includes('with title "修 dotfiles"'))
+  assert.ok(script.includes('Done: all 73 checks passed.'))
+  assert.ok(script.includes('with title "Sync dotfiles"'))
   // The app name is the only free-text slot left; macOS owns the icon.
   assert.ok(script.includes('subtitle "DeepSeek Harness"'))
   assert.ok(!script.includes('/tmp/icons/ok.png'), 'macOS notifications cannot carry an icon')
@@ -147,7 +147,7 @@ test('appleScriptFor puts title and body in one display notification', () => {
 test('appleScriptFor omits the subtitle when there is no app name', () => {
   const script = appleScriptFor({ ...REQUEST, appName: '' })
   assert.ok(!script.includes('subtitle'))
-  assert.ok(script.includes('with title "修 dotfiles"'))
+  assert.ok(script.includes('with title "Sync dotfiles"'))
 })
 
 test('appleScriptFor escapes quotes in both slots', () => {
@@ -178,7 +178,7 @@ test('powerShellQuote doubles apostrophes and keeps spaces', () => {
 
 test('escapeXml turns the five XML specials into entities', () => {
   assert.equal(escapeXml(`&<>"'`), '&amp;&lt;&gt;&quot;&apos;')
-  assert.equal(escapeXml('修 dotfiles & 73 项'), '修 dotfiles &amp; 73 项')
+  assert.equal(escapeXml('Sync & 73 checks'), 'Sync &amp; 73 checks')
   assert.equal(escapeXml(undefined), '')
 })
 
@@ -193,8 +193,8 @@ test('toastScript carries the toast path, the balloon fallback and the app id', 
   assert.ok(script.includes('ShowBalloonTip(8000,'))
   assert.ok(script.includes('Start-Sleep -Milliseconds 8000'))
   assert.ok(script.includes('$balloon.Dispose()'))
-  assert.ok(script.includes('修 dotfiles'), 'the title reaches both paths')
-  assert.ok(script.includes('改完了，73 项全过。'), 'the body reaches both paths')
+  assert.ok(script.includes('Sync dotfiles'), 'the title reaches both paths')
+  assert.ok(script.includes('Done: all 73 checks passed.'), 'the body reaches both paths')
 })
 
 test('toastScript XML-escapes the toast and keeps the balloon text plain', () => {
@@ -252,7 +252,7 @@ test('darwin notify runs osascript -e with the display-notification script', asy
   const argv = recorded(osascript)
   assert.equal(argv[0], '-e')
   assert.ok(argv[1].startsWith('display notification "'))
-  assert.ok(argv[1].includes('with title "修 dotfiles"'))
+  assert.ok(argv[1].includes('with title "Sync dotfiles"'))
   assert.equal(argv.length, 2)
 })
 
@@ -351,7 +351,7 @@ test('win32 notify runs one -Command script with both delivery paths', async () 
   assert.equal(argv.length, 6)
   assert.ok(argv[5].includes('ToastNotificationManager'))
   assert.ok(argv[5].includes('System.Windows.Forms.NotifyIcon'))
-  assert.ok(argv[5].includes('修 dotfiles'))
+  assert.ok(argv[5].includes('Sync dotfiles'))
 })
 
 test('win32 notify reports a failing powershell', async () => {
@@ -414,7 +414,7 @@ test('linux notify spawns notify-send with the documented argv', async () => {
   }
   assert.deepEqual(recorded(command), [
     '-a', 'DeepSeek Harness', '-u', 'normal', '-t', '8000', '-i', '/tmp/icons/ok.png', '--',
-    '修 dotfiles', '改完了，73 项全过。',
+    'Sync dotfiles', 'Done: all 73 checks passed.',
   ])
 })
 

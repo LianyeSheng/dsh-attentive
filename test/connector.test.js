@@ -148,9 +148,9 @@ test('an empty receiver builds no argv', () => {
 })
 
 test('the connector text is the two slots on two lines', () => {
-  assert.equal(connectorText('标题', '正文'), '标题\n正文')
-  assert.equal(connectorText('标题', ''), '标题')
-  assert.equal(connectorText('  标题\n换行  ', '正文\n第二行'), '标题 换行\n正文 第二行')
+  assert.equal(connectorText('Title', 'Body'), 'Title\nBody')
+  assert.equal(connectorText('Title', ''), 'Title')
+  assert.equal(connectorText('  Title\nline  ', 'Body\nsecond line'), 'Title line\nBody second line')
 })
 
 test('a long connector text stays within 2000 characters', () => {
@@ -278,13 +278,13 @@ test('a send with no receiver messages the signed-in user', async () => {
     ? { code: 0, signal: null, stdout: '{"ok":true}', stderr: '' }
     : { code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
   const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
-  const result = await channel.send(connectorText('标题', '正文'), '')
+  const result = await channel.send(connectorText('Title', 'Body'), '')
   channel.dispose()
 
   assert.deepEqual(result, { ok: true, code: 0, detail: '' })
   assert.equal(run.calls.length, 2, 'one account probe, one message')
   assert.deepEqual(run.calls[1].args, [
-    'im', '+messages-send', '--text', '标题\n正文', '--user-id', 'ou_user', '--format', 'json', '--as', 'bot',
+    'im', '+messages-send', '--text', 'Title\nBody', '--user-id', 'ou_user', '--format', 'json', '--as', 'bot',
   ])
   assert.deepEqual(run.calls[1].capture, { stdout: 4000, stderr: 2000 })
 })
