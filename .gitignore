@@ -1,11 +1,16 @@
 # Dependencies
 node_modules/
+.pnpm-store/
 
 # Build output (README: dist/ is not in git; `pnpm run build` produces it)
 dist/
+build/
 
 # Local scratch space used by the packaging checks
 .tmp/
+
+# macOS helper build directory (the signed binary lives in macos/bin/)
+src/macos/helper/build/
 
 # Python bytecode from the agent kit's validators
 __pycache__/

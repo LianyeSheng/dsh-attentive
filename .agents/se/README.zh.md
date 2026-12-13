@@ -41,7 +41,7 @@
 
 每个组件都是可选的。仓库只安装 `--components` 点名的组件；没有必需核心，也没有默认选择，因此除非仓库所有者选择，任何内容都不会进入仓库。前置条件只是依赖，不是要求：`bilingual-docs` 与 `process` 依赖 `records`，选择其一就必须在同一次运行中选择 `records` 或已安装它；但一个都不想要的仓库同样是自洽的。
 
-`records` 拥有记录层：记录契约、记录格式、锚点约定、复查清单、记录模板、四个 `decision-*` 技能、校验器及其测试。`process` 拥有任务层：任务分类表、简报、流程、研究与派单规则、证据与验收、拉取请求模板与设计技能；它依赖 `records`。`bilingual-docs` 加入配对契约，并使采用仓库为其自有在范围文档配对；它的门禁使用 Python 3 与标准库运行，且依赖 `records`。`docs-consistency` 加入文档引用检查与 Docs-Reason 门禁；它安装一份 seed 配置，不安装实际生效的钩子或 CI workflow。`kit` 把安装器副本、`instruction-audit` 技能与本指南安装到目标仓库，使目标仓库保留安装器与本指南；移除可在目标上执行，更新仍需从 kit checkout 运行。`git-practice` 把共享门禁钩子安装到 `.agents/se/hooks/`，并在 clone 没有其他 hooks 路径时把 `core.hooksPath` 指向它；它贡献一个 `AGENTS.md` 块。任何组件都不改变另一个组件的保证，也没有任何选择由其他组件的存在而隐含。
+`records` 拥有记录层：记录契约、记录格式、锚点约定、复查清单、记录模板、四个 `decision-*` 技能、校验器及其测试。`process` 拥有任务层：任务分类表、简报、流程、研究与派单规则、证据与验收、拉取请求模板、设计技能与通用代码风格契约；它依赖 `records`。`bilingual-docs` 加入配对契约，并使采用仓库为其自有在范围文档配对；它的门禁使用 Python 3 与标准库运行，且依赖 `records`。`docs-consistency` 加入文档引用检查与 Docs-Reason 门禁；它安装一份 seed 配置，不安装实际生效的钩子或 CI workflow。`kit` 把安装器副本、`instruction-audit` 技能与本指南安装到目标仓库，使目标仓库保留安装器与本指南；移除可在目标上执行，更新仍需从 kit checkout 运行。`git-practice` 把共享门禁钩子安装到 `.agents/se/hooks/`，并在 clone 没有其他 hooks 路径时把 `core.hooksPath` 指向它；它贡献一个 `AGENTS.md` 块。任何组件都不改变另一个组件的保证，也没有任何选择由其他组件的存在而隐含。
 
 ## 组件
 

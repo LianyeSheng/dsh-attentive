@@ -35,6 +35,10 @@ The lead writes the brief as a table before any work; it may be the header of th
 
 **Verification** is an evidence table: each changed surface, the command run and its result, and every gate's unchecked declaration transcribed. Run the gates in order — pairing when installed, document, link — and never merge them.
 
+**Code is portable.** Check the changed tests, fixtures, examples and configuration for values that exist only on the author's machine — host names, user names, home paths, installed desktop, application or configuration names, and personal data. A fixture that only works on the author's machine is a blocking finding; [the general code style contract](/.agents/se/contracts/general-code-style.md) states the boundary and the decidable test.
+
+**Code is English.** Check that changed code, comments, docstrings, log and internal messages, test names and parameter names are English; user-visible text is outside the rule, and localized test data that reproduces the bilingual contract is allowed. A non-English development-facing string is a blocking finding; [the general code style contract](/.agents/se/contracts/general-code-style.md) states the rule.
+
 **Independent review** uses a reviewer with no shared context and [the review checklist](/.agents/se/contracts/review-checklist.md). Output blocking items only; green is neither approval nor agreement.
 
 ## Delivery and records

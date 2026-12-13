@@ -19,8 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-# The dotfiles repo keeps the hicolor rendering of the app icon one level up.
-DEFAULT_SOURCE = PLUGIN.parent.parent / 'icons' / 'hicolor' / '128x128' / 'apps' / 'dsh-harness.png'
+# The source icon is not shipped: a caller names it with --source.
 OUT = PLUGIN / 'icons'
 
 # Outcome -> ink color. `ok` keeps the original brand ink.
@@ -132,7 +131,8 @@ def recolor(pixels, ink):
 
 def main():
     parser = argparse.ArgumentParser(description='Recolor the dsh icon per notification outcome.')
-    parser.add_argument('--source', type=Path, default=DEFAULT_SOURCE)
+    parser.add_argument('--source', type=Path, required=True,
+                        help='PNG to recolor (for example the DSH app icon)')
     parser.add_argument('--out', type=Path, default=OUT)
     parser.add_argument('--size', type=int, default=128, help='unused unless the source matches this size')
     args = parser.parse_args()

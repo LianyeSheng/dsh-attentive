@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
+
+import { cleanupScratch, scratch } from './support/scratch.js'
 
 import {
   connectorText,
@@ -12,6 +13,8 @@ import {
   resolveFeishuCli,
   sendArgs,
 } from '../dist/index.js'
+
+after(cleanupScratch)
 
 /** A status document with both identities ready, as the real CLI prints it. */
 const AUTH_READY = JSON.stringify({
@@ -148,9 +151,9 @@ test('an empty receiver builds no argv', () => {
 })
 
 test('the connector text is the two slots on two lines', () => {
-  assert.equal(connectorText('标题', '正文'), '标题\n正文')
-  assert.equal(connectorText('标题', ''), '标题')
-  assert.equal(connectorText('  标题\n换行  ', '正文\n第二行'), '标题 换行\n正文 第二行')
+  assert.equal(connectorText('Title', 'Body'), 'Title\nBody')
+  assert.equal(connectorText('Title', ''), 'Title')
+  assert.equal(connectorText('  Title\nline  ', 'Body\nsecond line'), 'Title line\nBody second line')
 })
 
 test('a long connector text stays within 2000 characters', () => {
@@ -175,7 +178,7 @@ function fakeCliPackage(root) {
 }
 
 test('resolveFeishuCli prefers the managed package, else searches PATH', () => {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-attentive-lark-'))
+  const root = scratch('dsh-attentive-lark-')
   const empty = join(root, 'empty')
   const home = join(root, 'home')
   const bin = join(root, 'bin')
@@ -198,7 +201,7 @@ test('resolveFeishuCli prefers the managed package, else searches PATH', () => {
 })
 
 test('resolveFeishuCli finds the CLI installed in a DSH profile', () => {
-  const home = mkdtempSync(join(tmpdir(), 'dsh-attentive-home-'))
+  const home = scratch('dsh-attentive-home-')
   const expected = fakeCliPackage(join(home, 'profiles', 'test'))
   const packaged = packagedCli()
   assert.equal(
@@ -209,14 +212,14 @@ test('resolveFeishuCli finds the CLI installed in a DSH profile', () => {
 })
 
 test('resolveFeishuCli reads the harness home node_modules too', () => {
-  const home = mkdtempSync(join(tmpdir(), 'dsh-attentive-home-'))
+  const home = scratch('dsh-attentive-home-')
   const expected = fakeCliPackage(home)
   const packaged = packagedCli()
   assert.equal(resolveFeishuCli({ DSH_HOME: home, PATH: join(home, 'empty') }), packaged ?? expected)
 })
 
 test('resolveFeishuCli answers undefined when neither source has a CLI', () => {
-  const empty = mkdtempSync(join(tmpdir(), 'dsh-attentive-lark-'))
+  const empty = scratch('dsh-attentive-lark-')
   const home = join(empty, 'home')
   mkdirSync(home)
   const packaged = packagedCli()
@@ -229,7 +232,7 @@ test('resolveFeishuCli answers undefined when neither source has a CLI', () => {
 test('probe reads the account once and reuses the answer', async () => {
   const record = fakeRecorder()
   const run = fakeRun(() => ({ code: 0, signal: null, stdout: AUTH_READY, stderr: '' }))
-  const channel = createFeishuChannel({ record, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record, cli: '/path/to/lark-cli', run })
   const first = await channel.probe()
   const second = await channel.probe()
   channel.dispose()
@@ -237,7 +240,7 @@ test('probe reads the account once and reuses the answer', async () => {
   assert.deepEqual(first, { ready: true, userId: 'ou_user', userName: 'Wishrem' })
   assert.equal(second, first, 'the cached answer is the same value')
   assert.equal(run.calls.length, 1, 'the second probe did not spawn')
-  assert.equal(run.calls[0].command, '/opt/lark-cli')
+  assert.equal(run.calls[0].command, '/path/to/lark-cli')
   assert.deepEqual(run.calls[0].args, ['auth', 'status', '--verify', '--json'])
   assert.deepEqual(record.rows, [{ event: 'connector-probe', connector: 'feishu', ready: true }])
 })
@@ -247,7 +250,7 @@ test('concurrent probes share one child', async () => {
   const run = fakeRun(() => new Promise((resolve) => {
     release = () => resolve({ code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
   }))
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const first = channel.probe()
   const second = channel.probe()
   assert.equal(run.calls.length, 1, 'the second caller joined the probe in flight')
@@ -262,7 +265,7 @@ test('concurrent probes share one child', async () => {
 
 test('a failing auth status leaves the channel not ready', async () => {
   const run = fakeRun(() => ({ code: 1, signal: null, stdout: '', stderr: '{"ok":false}' }))
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const probe = await channel.probe()
   const sent = await channel.send('hello', '')
   channel.dispose()
@@ -277,14 +280,14 @@ test('a send with no receiver messages the signed-in user', async () => {
   const run = fakeRun(({ args }) => args[0] === 'im'
     ? { code: 0, signal: null, stdout: '{"ok":true}', stderr: '' }
     : { code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
-  const result = await channel.send(connectorText('标题', '正文'), '')
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
+  const result = await channel.send(connectorText('Title', 'Body'), '')
   channel.dispose()
 
   assert.deepEqual(result, { ok: true, code: 0, detail: '' })
   assert.equal(run.calls.length, 2, 'one account probe, one message')
   assert.deepEqual(run.calls[1].args, [
-    'im', '+messages-send', '--text', '标题\n正文', '--user-id', 'ou_user', '--format', 'json', '--as', 'bot',
+    'im', '+messages-send', '--text', 'Title\nBody', '--user-id', 'ou_user', '--format', 'json', '--as', 'bot',
   ])
   assert.deepEqual(run.calls[1].capture, { stdout: 4000, stderr: 2000 })
 })
@@ -293,7 +296,7 @@ test('a configured chat receiver reaches the CLI as --chat-id', async () => {
   const run = fakeRun(({ args }) => args[0] === 'im'
     ? { code: 0, signal: null, stdout: '{"ok":true}', stderr: '' }
     : { code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const result = await channel.send('hello', 'oc_123')
   channel.dispose()
 
@@ -306,7 +309,7 @@ test('a configured chat receiver reaches the CLI as --chat-id', async () => {
 test('a ready account without an open id sends nothing and says why', async () => {
   const noOpenId = JSON.stringify({ identities: { user: { available: true, verified: true } } })
   const run = fakeRun(() => ({ code: 0, signal: null, stdout: noOpenId, stderr: '' }))
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const result = await channel.send('hello', '')
   channel.dispose()
 
@@ -322,7 +325,7 @@ test('a failed send reports stderr and the exit code', async () => {
   const run = fakeRun(({ args }) => args[0] === 'im'
     ? { code: 1, signal: null, stdout: '', stderr: '  deny: scope missing  ' }
     : { code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const result = await channel.send('hello', 'ou_someone')
   channel.dispose()
 
@@ -333,7 +336,7 @@ test('a long failure detail is capped at 500 characters', async () => {
   const run = fakeRun(({ args }) => args[0] === 'im'
     ? { code: 1, signal: null, stdout: '', stderr: 'x'.repeat(900) }
     : { code: 0, signal: null, stdout: AUTH_READY, stderr: '' })
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const result = await channel.send('hello', 'ou_someone')
   channel.dispose()
 
@@ -361,7 +364,7 @@ test('dispose kills the children the channel still owns', async () => {
     children.add(child)
     return new Promise(() => {})
   })
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   void channel.send('hello', '').catch(() => {})
   assert.equal(run.calls.length, 1, 'the probe is in flight')
   channel.dispose()
@@ -373,7 +376,7 @@ test('a throwing spawn helper still answers instead of rejecting', async () => {
   const run = () => {
     throw new Error('boom')
   }
-  const channel = createFeishuChannel({ record: () => {}, cli: '/opt/lark-cli', run })
+  const channel = createFeishuChannel({ record: () => {}, cli: '/path/to/lark-cli', run })
   const probe = await channel.probe()
   const result = await channel.send('hello', '')
   channel.dispose()

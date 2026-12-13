@@ -22,17 +22,17 @@
     },
     {
       "path": ".agents/se/README.i18n.yaml",
-      "sha256": "50256c4320ca8411a0c6469608521d5d5d6cfb00cd4b3994e85aba7a1008bbca",
+      "sha256": "be404b7de99ee512417d7dcaab780df4dfa61c2911dcc8689e9a4317d5ba3eb5",
       "component": "kit"
     },
     {
       "path": ".agents/se/README.md",
-      "sha256": "2983c77e365e1a9da926ab0335495485c5a772829588360406eb05e002e4a14d",
+      "sha256": "d3d1b29c0353d247dd36acb5484232e2028c39e4570ff850f58ac67e6f997443",
       "component": "kit"
     },
     {
       "path": ".agents/se/README.zh.md",
-      "sha256": "d519672145fcebfe09ad09bd92820064ca98aa196f8f098aacce6ef22c24f175",
+      "sha256": "c6d7f55a2e0f227b16e5d0a0e2bb13ac38992d4ad209186e7b019c7ca663a8aa",
       "component": "kit"
     },
     {
@@ -57,17 +57,17 @@
     },
     {
       "path": ".agents/se/contracts/anchor-convention.i18n.yaml",
-      "sha256": "675173aa8844fb375e26e6a51d85b7e7c7ff504a40d05c04f3fcc08542a7a635",
+      "sha256": "1878f0e30d034030ff4bd1ec6717d21e0e008d5ade0034b0a5314f097f5828ad",
       "component": "records"
     },
     {
       "path": ".agents/se/contracts/anchor-convention.md",
-      "sha256": "91f541473b82c6862dbfe29d437202ca0681993072c382b86c68fcd814626f3b",
+      "sha256": "f9dd08cd85ca34499222418f92e3e456c30b30322e7a3a7939d92164bec1bae8",
       "component": "records"
     },
     {
       "path": ".agents/se/contracts/anchor-convention.zh.md",
-      "sha256": "8cbe099b0fd95aaec06cd44eb920b4710fd00b4ba8e557d0a4f447263392658e",
+      "sha256": "8a2501f9d20fcedbbe8947bdbc05d14afb320dbd5ec65678616cb4fc0b042e2f",
       "component": "records"
     },
     {
@@ -127,7 +127,7 @@
     },
     {
       "path": ".agents/se/scripts/decisions/document_links.py",
-      "sha256": "a185dd8b991599938a16f2fce7243eb283e2ecd355dcd0367c3bbbe0daba778e",
+      "sha256": "90514df4db4f01ea4d5832eb2eaf17f317c8522aa55aa512fb1869bb9df00b66",
       "component": "records"
     },
     {
@@ -257,17 +257,17 @@
     },
     {
       "path": ".agents/se/contracts/i18n/README.i18n.yaml",
-      "sha256": "5c89cccc3db84ed4bc3bc7207b0da361a98194ee57ed5a0e63756692b054aac3",
+      "sha256": "034f2f6437d24db087e3facfcdc0ad35c4e5529d86c9ad8f855402bbd55f5564",
       "component": "bilingual-docs"
     },
     {
       "path": ".agents/se/contracts/i18n/README.md",
-      "sha256": "edad6dc521918616fd1f44d13800745e7af6fa7d0d09f76b73ffd40dfc6a10f4",
+      "sha256": "622689000fa3ae8d1d5a0b0f25751ac8ddd319be878b1fa6ff04a538ebde97fc",
       "component": "bilingual-docs"
     },
     {
       "path": ".agents/se/contracts/i18n/README.zh.md",
-      "sha256": "69d394cf97c4a9e721a8c04702f155527939011fea002f349685fb5d120f01b8",
+      "sha256": "6f7dfd320c232c156acc0bdbccc9b080cffd954a1f982762189f19263f8aef27",
       "component": "bilingual-docs"
     },
     {
@@ -312,7 +312,7 @@
     },
     {
       "path": ".agents/se/scripts/docs/translation_pairing_check.py",
-      "sha256": "9e57f6fcb3af65047ca9c9d0516b6cde396f2fc9e5e5411c1e3781e27ddfe664",
+      "sha256": "b3d0fecc35aebe1145ecf8c8ba1a0eedc801807ec698cc21a849f7b853261f9c",
       "component": "bilingual-docs"
     },
     {
@@ -341,18 +341,33 @@
       "component": "bilingual-docs"
     },
     {
+      "path": ".agents/se/contracts/general-code-style.i18n.yaml",
+      "sha256": "75f5f946c949529d27b4cea50cd218cdb82cc1b6ae793ce3ede501e7b709ace2",
+      "component": "process"
+    },
+    {
+      "path": ".agents/se/contracts/general-code-style.md",
+      "sha256": "1f96121b198eb04332e96adb7ada09dd9bb16aaea816c86323f3c1e3d494a7d9",
+      "component": "process"
+    },
+    {
+      "path": ".agents/se/contracts/general-code-style.zh.md",
+      "sha256": "cb6c9cee6b1d007a120f808bd583dad7193c62908af5d9779a8e0cf9c08038c8",
+      "component": "process"
+    },
+    {
       "path": ".agents/se/contracts/process.i18n.yaml",
-      "sha256": "20e2951f07db69cc102f9b5f5d55534dc5092f0d3c45174755b37929d2613298",
+      "sha256": "78e815a06b60b3a8b78d5465baf093c6ece10559a7bcb3a228bcd176ef54b783",
       "component": "process"
     },
     {
       "path": ".agents/se/contracts/process.md",
-      "sha256": "0e475d6641a1749a30801abe49c0d3ba5a5a8c0304439807c4ae14ad6c299b4f",
+      "sha256": "fc0367bb66fd52a03f79d6562c8e5e1a9bb5ea73a195ed7090511a7e6cf10631",
       "component": "process"
     },
     {
       "path": ".agents/se/contracts/process.zh.md",
-      "sha256": "81ffec87bd88019a67062036d66beee5655870857b484373798e8a2edc90e888",
+      "sha256": "e7e8c483bd099677855c7905cd333cf23bd09ea4975330eafeede29fb5670c88",
       "component": "process"
     },
     {
@@ -362,17 +377,17 @@
     },
     {
       "path": ".agents/skills/design-discipline/SKILL.i18n.yaml",
-      "sha256": "3ab2f56613d31feac40c95f9ccc1d9ee9bae72c0e22fb6226147a27d8b556761",
+      "sha256": "a879f7e727c34a2c3f6194be16adb25dd05dc4b8cd809476070035ee5c2db959",
       "component": "process"
     },
     {
       "path": ".agents/skills/design-discipline/SKILL.md",
-      "sha256": "f30a0e7b71ca7fd536668ecbf31bcb27421ba26d4a5f6a542d08246c0fde7b14",
+      "sha256": "d26e652826c116ad3e5edfdcaed774d6edd917a7816cb3d4923e30b8951cfbe2",
       "component": "process"
     },
     {
       "path": ".agents/skills/design-discipline/SKILL.zh.md",
-      "sha256": "4d86c792143d0a75d41e6148b13eaeecd561b94dacefe4fa897de4b01a43bc00",
+      "sha256": "56020898b0728aa05c66a14c6f0936c9416a04387b9e61ee31f20c964ef3b91f",
       "component": "process"
     }
   ],

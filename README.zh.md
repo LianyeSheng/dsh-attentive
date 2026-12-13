@@ -22,7 +22,7 @@
 - **每回合只提醒一次** —— `notify` 工具决定文案；模型忘记调用时由回合结束兜底，同一回合不会重复打扰。
 - **感知审批与提问** —— 回合因等待你的决定而卡住时，用“需要注意”的提示音和图标提醒，而不是静默结束。
 - **可选飞书 / Lark 通道** —— 通过 DSH 连接器插件和已登录的 `lark-cli` 工作，与桌面弹窗遵循同一道门禁。
-- **Linux、macOS、Windows** —— Linux（X11 或 Wayland）用 `notify-send` 与通知守护进程，macOS 用 `osascript`，Windows 用原生 Toast。
+- **Linux、macOS、Windows** —— Linux（X11 或 Wayland）用 `notify-send` 与通知守护进程，macOS 用 `osascript` 并配合安装到 `~/Library/Sounds` 的具名提示音，Windows 用原生 Toast。
 - **团队安全** —— 只有 Agent 树的 lead 能发提醒，被委派的子 Agent 不会自己弹通知。
 
 如果你以 headless、SSH 或远程机器的方式运行 DSH，飞书通道往往就是唯一能触达你的提醒。
@@ -49,7 +49,7 @@ IM 通知的规则与上述一致。使用该功能需要启用 DSH 的“连接
 
 把下面的文本发送给 DSH：
 
-> 请把 dsh-attentive 装进当前 profile：从 npm 安装 `dsh-attentive`，装好后重启 DSH 并刷新页面。如果所在地区访问 npm 官方源较慢或无法直连，先配置当地镜像（例如 `https://registry.npmmirror.com`）。
+> 请把 dsh-attentive 装进当前 profile：从 npm 安装 `dsh-attentive`，装好后请提醒用户刷新页面。如果所在地区访问 npm 官方源较慢或无法直连，先配置当地镜像（例如 `https://registry.npmmirror.com`）。
 
 ### 用 dsh 指令安装
 
@@ -82,11 +82,13 @@ pnpm run build
 
 | 平台 | 需要 | 说明 |
 | --- | --- | --- |
-| Linux | `notify-send`（libnotify）、通知守护进程（mako / dunst / swaync / Quickshell）与会话 D-Bus；音效还需要 `paplay`、`pw-play`、`ffplay`、`mpv` 或 `aplay` | 唯一支持自定义通知图标和应用名的平台。 |
-| macOS | 系统自带的 `osascript`、`defaults`、`afplay` | 不能自定义通知图标，只有音效和文字。 |
+| Linux | `notify-send`（libnotify）、通知守护进程（mako / dunst / swaync / Quickshell）与会话 D-Bus | `notify-send -a` 设置应用名。提示音作为 `sound-file` hint 交给通知服务：忽略它的守护进程（例如 mako）只会静默弹窗，插件自己从不放音频。 |
+| macOS | macOS 14+；系统自带 `osascript` | 弹窗自带声音名：激活时把音效复制到 `~/Library/Sounds`，Focus 由 macOS 施加到弹窗及其声音；弹窗归因 Script Editor，不支持自定义通知图标。 |
 | Windows | 系统自带的 PowerShell 与 .NET | 不能自定义通知图标；Windows 10/11 用 Toast，Windows 8 / Server Core 用托盘气泡。 |
 
 插件声明支持 `linux`、`darwin`、`win32`，其它平台 DSH 会拒绝安装。代码里的 Linux 兜底实现不是支持承诺。
+
+macOS 上不需要构建工具或额外安装：`osascript` 随系统提供，插件只会在 `~/Library/Sounds` 写三份音效副本。
 
 **注意：Windows 平台未经过测试。**
 

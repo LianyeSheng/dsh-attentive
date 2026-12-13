@@ -6,6 +6,7 @@ Rules: .agents/se/contracts/anchor-convention.md (L group)
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import re
 
 from document_report import Finding
@@ -64,14 +65,22 @@ EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|#|//)")
 
 
 def iter_files(root: Path):
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix not in SCAN_SUFFIXES:
-            continue
-        if any(part in SKIP_DIRS for part in path.parts):
-            continue
-        if TEST_FILE.search(path.name):
-            continue
-        yield path
+    for directory, dirnames, filenames in os.walk(root):
+        base = Path(directory)
+        # A child carrying its own .git is a separate checkout (linked worktree or
+        # nested clone/submodule); its root-relative links belong to that checkout.
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if name not in SKIP_DIRS and not os.path.lexists(base / name / ".git")
+        )
+        for name in sorted(filenames):
+            path = base / name
+            if not path.is_file() or path.suffix not in SCAN_SUFFIXES:
+                continue
+            if TEST_FILE.search(name):
+                continue
+            yield path
 
 
 def in_scope(root: Path, path: Path) -> bool:

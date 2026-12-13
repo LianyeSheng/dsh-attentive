@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record (sections keyed by the English heading slug path):
+# one entry per heading section, hashing each side's lines outside fenced code
+# blocks and excluding the language-switcher line, with paired-document link
+# targets normalized to a locale-neutral form. The header names no path, so the
+# same record is valid beside a pair's source and beside its installed copy.
+# After editing either side, re-record the pair:
+#   python3 .agents/se/scripts/docs/verify_translation_pairing.py --write <pair>
+/general-code-style-contract:
+  en: 4e04d51c0d7d0330
+  zh: 2f913e2a929d3351
+/general-code-style-contract/the-machine-boundary:
+  en: 77badadba0711180
+  zh: 564fc9ef0f08b727
+/general-code-style-contract/code-is-english:
+  en: aee2cbe05d7caa92
+  zh: fafc988109ffc977
+/general-code-style-contract/fixtures:
+  en: d4ce74c1cee08164
+  zh: 79daa19c1108dc96
+/general-code-style-contract/tests:
+  en: 979445f4c5d0ae33
+  zh: acbba9181bb92cfc
+/general-code-style-contract/comments-and-examples:
+  en: 3f827402686abd86
+  zh: ef4ffcb41c9b09d0
+/general-code-style-contract/boundary:
+  en: 2e158d808523beb9
+  zh: 3eb1f2462307667b

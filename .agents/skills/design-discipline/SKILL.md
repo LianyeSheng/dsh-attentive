@@ -28,10 +28,13 @@ A unit (module / class / group of functions) is healthy when all four can be ans
 6. **Every construct has a source**: delete "might need it later" code with no matching requirement or decision.
 7. **Names are searchable**: a name predicts the content, so searching it finds the implementation.
 8. **Hand what tools can do to tools**: formatting, lint and type checking should not consume review time.
+9. **Code is English**: code, comments, docstrings, test names and parameter names are English; user-visible text and localized test data are outside the rule.
 
 ## Where tests come from
 
 **Tests derived from decisions are guards; tests mirrored from the implementation are only implementation selfies.** Read the record's `## Decision` and `## Scope` before writing tests and derive cases from the constraints. When a test goes red there are three lawful exits: change the implementation, use `decision-revise` to change the decision, or show the test is wrong. **"Making the test green" is drift manufacturing.**
+
+**Fixtures are neutral.** A fixture ships and is read on other machines: use a generic placeholder with the same shape, never a host name, user name, home path, installed desktop/application/configuration name or personal data. A test that passes only on the author's machine is a souvenir, not a guard. [The general code style contract](/.agents/se/contracts/general-code-style.md) states the boundary; tests control the clock, time zone, locale, randomness and network at the boundary unless the host is the subject.
 
 ## Human review gate
 

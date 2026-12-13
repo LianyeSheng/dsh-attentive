@@ -99,7 +99,7 @@
 
 范围由发现规则决定，不靠文件清单。既不是 README、也不在上述根下的路径不在范围内：技能文档（`.agents/skills/**/SKILL.md` 及其旁边的 `references/` 与 `assets/` 文件）与模板（`.agents/se/templates/**/*.tmpl`）都不匹配 `.md` 源规则，单语的组件 `agents.md` 片段按名排除。这些路径因发现规则到不了而不在范围内，不是因为 manifest 排除了它们。
 
-**发现排除。** 门禁不扫描依赖、构建与被忽略的目录树：`node_modules/`、`.git/`、`dist/`、`lib/`、`.pnpm-store/`、`coverage/` 与 `.cache/`、`.tmp/`，与 `.agents/se/scripts/docs/translation_pairing.py` 的 `NON_SOURCE_DIRECTORIES` 一致；嵌套目录同样按名命中。这些树不是 manifest 排除项，也不做产物检查。
+**发现排除。** 门禁不扫描依赖、构建与被忽略的目录树：`node_modules/`、`.git/`、`dist/`、`lib/`、`.pnpm-store/`、`coverage/` 与 `.cache/`、`.tmp/`，与 `.agents/se/scripts/docs/translation_pairing.py` 的 `NON_SOURCE_DIRECTORIES` 一致；嵌套目录同样按名命中。带自身 `.git` 条目的嵌套检出（例如链接工作树）属于另一个仓库，同样不扫描。这些树不是 manifest 排除项，也不做产物检查。
 
 **manifest 排除。** [清单](/.agents/se/scripts/docs/translation-pairing.manifest.json)只显式排除本项目自己的文档写作指令 `docs/AGENTS.md`：它按设计只有单一语言，不属于交付载荷。清单还排除术语表的源路径 `components/bilingual-docs/contracts/i18n/terminology.md` 与安装路径 `.agents/se/contracts/i18n/terminology.md`：表在自己的列里同时承载两种语言，只写入一次、之后归采用方所有，从不成对。只有这些路径必须没有 `.zh.md` 与 `.i18n.yaml`；全量检查报告任何残留，`--list` 把它们打印为 `excluded-artifact` 行。决策记录树的冻结归档子树仍不在范围内，但归档的决策记录保留完整的中英三件套：门禁既不要求也不重写这些文件，来自成对文档、指向归档记录的链接按 locale 中立形式归一，使两侧都能引用它。清单只含显式排除项：没有逐文件推进清单、日期分界或 README 专用政策类别。
 

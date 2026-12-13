@@ -9,10 +9,11 @@
  * `setInterval`, a controllable clock, and a minimal React fake that renders the
  * registered Component into a plain tree.
  *
- * The Chinese fixture copy and zh-locale assertions in this file are deliberate
- * localization coverage, not accidental test data: the Feishu fixtures carry
- * the real zh/en copy pairs, and the zh assertions pin the Chinese UI while the
- * English assertions beside them pin the translated UI. Keep them bilingual.
+ * Fixtures and assertions in this file are in English; generic tests render the
+ * `en` strings from src/client/ui/copy.ts. Chinese copy appears only in the
+ * tests that pin localization behaviour: the locale resolver, the interface
+ * language, the plugin language override, and the receiver fallback that proves
+ * the zh connector copy renders.
  */
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
@@ -267,15 +268,13 @@ function createReactHarness() {
 /** Every field the panel can change, as a Schemastery node per field. */
 const SCHEMA_FIELDS = {
   language: { type: 'union', meta: { default: 'auto' }, list: [] },
-  activityHoldMs: { type: 'number', meta: { default: 30000, min: 3000, max: 600000 } },
+  activityHoldMs: { type: 'number', meta: { default: 6000, min: 3000, max: 600000 } },
   presenceWindowMs: { type: 'number', meta: { default: 1500 } },
-  minTurnMs: { type: 'number', meta: { default: 0 } },
-  volume: { type: 'number', meta: { default: 0.85 } },
+  soundEnabled: { type: 'boolean', meta: { default: true } },
   notifyOnCompleted: { type: 'boolean', meta: { default: true } },
   notifyOnError: { type: 'boolean', meta: { default: true } },
   notifyOnAttention: { type: 'boolean', meta: { default: true } },
   notifyOnAborted: { type: 'boolean', meta: { default: false } },
-  respectDnd: { type: 'boolean', meta: { default: true } },
   suppressWhileChildrenRun: { type: 'boolean', meta: { default: true } },
   debugPresence: { type: 'boolean', meta: { default: false } },
   feishuSend: { type: 'boolean', meta: { default: false } },
@@ -361,15 +360,14 @@ function feishuAccount(phase, { detail, status } = {}) {
     key: '@deepseek-ai/dsh-feishu',
     packageName: '@deepseek-ai/dsh-feishu',
     copy: {
-      title: { zh: '飞书账号', en: 'Feishu account' },
-      hint: { zh: '飞书账号与终端里的飞书 CLI 共用。', en: 'Shared with the Feishu CLI in the terminal.' },
+      title: { en: 'Feishu account' },
+      hint: { en: 'Shared with the Feishu CLI in the terminal.' },
     },
     display: {
       phase,
-      status: status ?? { zh: '已连接', en: 'Connected' },
+      status: status ?? { en: 'Connected' },
       detail: detail ?? {
-        zh: '已登录为 林小满。可以在对话中直接请 Agent 使用飞书。',
-        en: 'Signed in as 林小满. Ask the agent to use Feishu directly in a conversation.',
+        en: 'Signed in as Alice. Ask the agent to use Feishu directly in a conversation.',
       },
       buttons: [],
       notes: [],
@@ -505,7 +503,7 @@ function start({
   byId = { s1: { id: 's1', retainedBy: { mainView: 1 } } },
   visibility = 'visible',
   focused = true,
-  locale = 'zh',
+  locale = 'en',
   settings,
   settingsRemote = 'remote',
   connectors,
@@ -665,7 +663,7 @@ async function open(run, options) {
 test('a tick after the default hold with no interaction leaves the Session unmarked', () => {
   const run = start()
   try {
-    assert.equal(run.marks.length, 0, 'apply 本身不发送心跳')
+    assert.equal(run.marks.length, 0, 'apply alone sends no heartbeat')
     run.page.clock += 30_001
     run.tick()
     assert.equal(run.marks.length, 0)
@@ -696,11 +694,11 @@ test('marking stops once the last interaction is older than the hold', () => {
 
     run.page.clock += 200
     run.tick()
-    assert.equal(run.marks.length, 1, '静默超过 hold 后这一拍不发心跳')
+    assert.equal(run.marks.length, 1, 'a tick past the hold sends no heartbeat')
 
     run.page.fire('window', 'keydown')
     run.tick()
-    assert.equal(run.marks.length, 2, '新的交互重新开始计时')
+    assert.equal(run.marks.length, 2, 'a new interaction restarts the hold')
   } finally {
     run.stop()
   }
@@ -718,13 +716,13 @@ test('activityHoldMs is re-read every tick, so a changed value applies immediate
     hold = 1_000
     run.page.clock += 1
     run.tick()
-    assert.equal(run.marks.length, 1, '调小 hold 后无需重新 apply 就生效')
+    assert.equal(run.marks.length, 1, 'a smaller hold applies without re-applying the plugin')
 
     hold = 60_000
     run.page.fire('window', 'pointerdown')
     run.page.clock += 50_000
     run.tick()
-    assert.equal(run.marks.length, 2, '调大 hold 后无需重新 apply 就生效')
+    assert.equal(run.marks.length, 2, 'a larger hold applies without re-applying the plugin')
   } finally {
     run.stop()
   }
@@ -757,13 +755,13 @@ test('an unfocused window or a hidden page leaves the Session unmarked', () => {
     run.page.focused = false
     run.page.fire('window', 'pointermove')
     run.tick()
-    assert.equal(run.marks.length, 0, '聚焦丢失时即使刚有交互也不发')
+    assert.equal(run.marks.length, 0, 'no mark while the window loses focus, even after activity')
 
     run.page.focused = true
     run.page.visibility = 'hidden'
     run.page.fire('window', 'pointermove')
     run.tick()
-    assert.equal(run.marks.length, 0, '页面隐藏时即使刚有交互也不发')
+    assert.equal(run.marks.length, 0, 'no mark while the page is hidden, even after activity')
 
     run.page.visibility = 'visible'
     run.tick()
@@ -782,18 +780,18 @@ test('focus and visibilitychange each count as one activity while visible and fo
 
     run.page.fire('window', 'focus')
     run.tick()
-    assert.equal(run.marks.length, 1, 'focus 把页面切回来算活动')
+    assert.equal(run.marks.length, 1, 'a focus event counts as activity')
 
     run.page.clock += 5_000
     run.page.visibility = 'hidden'
     run.page.fire('document', 'visibilitychange')
     run.page.visibility = 'visible'
     run.tick()
-    assert.equal(run.marks.length, 1, '隐藏时的 visibilitychange 不算活动')
+    assert.equal(run.marks.length, 1, 'a visibilitychange while hidden does not count')
 
     run.page.fire('document', 'visibilitychange')
     run.tick()
-    assert.equal(run.marks.length, 2, '可见的 visibilitychange 算活动')
+    assert.equal(run.marks.length, 2, 'a visibilitychange while visible counts')
   } finally {
     run.stop()
   }
@@ -807,7 +805,7 @@ test('the interaction events register with the right passive/capture options', (
       ['focus', 'keydown', 'pointerdown', 'pointermove', 'scroll', 'touchstart', 'wheel'],
     )
     for (const entry of run.page.windowListeners) {
-      assert.equal(entry.passive, entry.type !== 'focus', `${entry.type} passive 选项`)
+      assert.equal(entry.passive, entry.type !== 'focus', `${entry.type} passive option`)
     }
     assert.equal(run.page.windowListeners.find(entry => entry.type === 'scroll').capture, true)
     assert.equal(run.page.windowListeners.find(entry => entry.type === 'pointermove').capture, false)
@@ -817,7 +815,7 @@ test('the interaction events register with the right passive/capture options', (
     ])
     assert.equal(run.plugin.inject.includes('remote.settings'), false,
       'the settings namespace stays optional: a profile without it still beats')
-    assert.ok(run.plugin.inject.includes('slots'), '面板需要 slots 才能注册 section')
+    assert.ok(run.plugin.inject.includes('slots'), 'the panel needs slots to register the section')
   } finally {
     run.stop()
   }
@@ -874,7 +872,7 @@ test('any subject that is not this bundle returns null', () => {
     assert.equal(render(run, { subject: { kind: 'item', id: 'someone-else' } }).tree, null)
     assert.equal(render(run, { subject: { kind: 'bundle', pkg: { name: '@acme/other' } } }).tree, null)
     assert.equal(render(run, { subject: { kind: 'row', pkg: { name: 'other' } } }).tree, null)
-    assert.notEqual(render(run).tree, null, '本插件的 bundle 页面要渲染')
+    assert.notEqual(render(run).tree, null, 'the page for this bundle must render')
     assert.notEqual(render(run, { subject: { kind: 'row', pkg: { name: 'dsh-attentive' } } }).tree, null)
   } finally {
     run.stop()
@@ -886,27 +884,27 @@ test('settings are not read until the bundle detail page opens', async () => {
   const run = start({ connectors })
   try {
     await run.settle()
-    assert.equal(run.settings.calls.describe, 0, '激活本身不发 Remote 读')
-    assert.equal(connectors.calls.watch.length, 0, '激活本身不探测连接器账号')
+    assert.equal(run.settings.calls.describe, 0, 'activation alone performs no Remote read')
+    assert.equal(connectors.calls.watch.length, 0, 'activation alone probes no connector accounts')
 
     render(run, { subject: { kind: 'bundle', pkg: { name: '@acme/other' } } })
     await run.settle()
-    assert.equal(run.settings.calls.describe, 0, '别人插件的页面也不读')
-    assert.equal(connectors.calls.watch.length, 0, '别人插件的页面也不探测连接器')
+    assert.equal(run.settings.calls.describe, 0, 'a page for another plugin reads nothing either')
+    assert.equal(connectors.calls.watch.length, 0, 'a page for another plugin probes no connectors either')
 
     await open(run)
-    assert.equal(run.settings.calls.describe, 1, '打开后才读一次')
-    assert.equal(connectors.calls.watch.length, 1, '打开后才探测一次连接器账号')
+    assert.equal(run.settings.calls.describe, 1, 'it reads once after the page opens')
+    assert.equal(connectors.calls.watch.length, 1, 'it probes the connector accounts once after the page opens')
     await open(run)
-    assert.equal(run.settings.calls.describe, 1, '再次挂载不重复读')
-    assert.equal(connectors.calls.watch.length, 1, '同一次挂载内不重复探测连接器')
+    assert.equal(run.settings.calls.describe, 1, 'a remount does not read again')
+    assert.equal(connectors.calls.watch.length, 1, 'the same mount does not probe connectors twice')
   } finally {
     run.stop()
   }
 })
 
 test('the four section titles follow the interface language', async () => {
-  const run = start()
+  const run = start({ locale: 'zh' })
   try {
     const zh = await open(run)
     assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
@@ -914,6 +912,7 @@ test('the four section titles follow the interface language', async () => {
     assert.match(zh.text, /连接器/)
     assert.match(zh.text, /通知/)
     assert.match(zh.text, /开发者/)
+    assert.deepEqual(zh.choices().map(button => textOf(button)), ['自动', '中文', 'English'])
 
     run.setLocale('en')
     const en = render(run)
@@ -922,6 +921,7 @@ test('the four section titles follow the interface language', async () => {
     assert.match(en.text, /Connectors/)
     assert.match(en.text, /Notifications/)
     assert.match(en.text, /Developer/)
+    assert.deepEqual(en.choices().map(button => textOf(button)), ['Auto', '中文', 'English'])
     assert.doesNotMatch(en.text, /连接器/)
     assert.doesNotMatch(en.text, /开发者/)
   } finally {
@@ -930,7 +930,7 @@ test('the four section titles follow the interface language', async () => {
 })
 
 test('the plugin language setting overrides the interface language', async () => {
-  const run = start({ settings: createSettings({ value: { language: 'en' } }) })
+  const run = start({ locale: 'zh', settings: createSettings({ value: { language: 'en' } }) })
   try {
     const view = await open(run)
     assert.match(view.text, /Settings/)
@@ -948,39 +948,79 @@ test('the controls cover every field in the settings, connectors, notifications 
       'language',
       'activityHoldMs',
       'presenceWindowMs',
-      'minTurnMs',
-      'volume',
+      'soundEnabled',
       'feishuSend',
       'notifyOnCompleted',
       'notifyOnError',
       'notifyOnAttention',
       'notifyOnAborted',
-      'respectDnd',
       'suppressWhileChildrenRun',
       'debugPresence',
     ])
-    assert.equal(view.switches.length, 8, '飞书开关、六个通知开关加调试模式')
-    assert.equal(view.field('feishuSend').props.disabled, true, '没有连接器时飞书开关禁用')
+    assert.equal(view.switches.length, 7, 'the Feishu switch, five notification switches and debug mode')
+    assert.equal(view.field('feishuSend').props.disabled, true, 'the Feishu switch is disabled without connectors')
 
     for (const [field, range] of Object.entries({
       activityHoldMs: ['3', '600', '1'],
       presenceWindowMs: ['1', '10', '0.5'],
-      minTurnMs: ['0', '120', '5'],
-      volume: ['0', '100', '1'],
     })) {
       const slider = view.field(field)
-      assert.equal(slider.props.type, 'range', `${field} 是滑块`)
+      assert.equal(slider.props.type, 'range', `${field} is a slider`)
       assert.equal(String(slider.props.min), range[0], `${field} min`)
       assert.equal(String(slider.props.max), range[1], `${field} max`)
       assert.equal(String(slider.props.step), range[2], `${field} step`)
     }
 
     assert.deepEqual(view.choices().map(button => button.props['data-notify-choice']), ['auto', 'zh', 'en'])
-    assert.match(textOf(view.choices()), /自动/)
-    assert.match(textOf(view.choices()), /中文/)
+    assert.match(textOf(view.choices()), /Auto/)
     assert.match(textOf(view.choices()), /English/)
-    assert.match(view.text, /30 秒/, '离开间隔的默认读数按秒显示')
-    assert.match(view.text, /85%/)
+    assert.match(view.text, /6 s/, 'the idle-hold default readout is shown in seconds')
+  } finally {
+    run.stop()
+  }
+})
+
+test('the speaker button on the sound row toggles the sound', async () => {
+  const run = start()
+  try {
+    let view = await open(run)
+    const sound = view.field('soundEnabled')
+    assert.equal(sound.props.type, 'button', 'the sound switch is a button, not a slider')
+    assert.equal(sound.props['aria-pressed'], true, 'sound is on by default')
+    assert.equal(sound.props.title, 'Mute', 'while sound is on the button action is Mute')
+
+    sound.props.onClick()
+    await run.settle()
+    assert.deepEqual(run.settings.calls.update, [
+      { ns: 'include:dsh-attentive', patch: { soundEnabled: false }, expected: 3 },
+    ])
+
+    view = render(run)
+    assert.equal(view.field('soundEnabled').props['aria-pressed'], false, 'after the write the row optimistically shows muted')
+    assert.equal(view.field('soundEnabled').props.title, 'Turn sound on')
+
+    view.field('soundEnabled').props.onClick()
+    await run.settle()
+    view = render(run)
+    assert.equal(view.field('soundEnabled').props['aria-pressed'], true)
+    assert.deepEqual(run.settings.calls.update[1], {
+      ns: 'include:dsh-attentive',
+      patch: { soundEnabled: true },
+      expected: 4,
+    })
+  } finally {
+    run.stop()
+  }
+})
+
+test('the sound button is disabled when an old schema has no sound field', async () => {
+  const fields = { ...SCHEMA_FIELDS }
+  delete fields.soundEnabled
+  const run = start({ settings: createSettings({ fields }) })
+  try {
+    const view = await open(run)
+    assert.equal(view.field('soundEnabled').props.disabled, true, 'a field that cannot be written is not pressable')
+    assert.match(view.field('soundEnabled').props.title, /cannot change this field live/, 'the disabled title explains why')
   } finally {
     run.stop()
   }
@@ -991,7 +1031,7 @@ test('a switch click writes at once with the revision and returns the next one',
   try {
     let view = await open(run)
     const debug = view.field('debugPresence')
-    assert.equal(debug.props['aria-checked'], false, '调试模式默认关')
+    assert.equal(debug.props['aria-checked'], false, 'debug mode is off by default')
 
     debug.props.onClick()
     await run.settle()
@@ -1000,7 +1040,7 @@ test('a switch click writes at once with the revision and returns the next one',
     ])
 
     view = render(run)
-    assert.equal(view.field('debugPresence').props['aria-checked'], true, '写入后乐观显示为开')
+    assert.equal(view.field('debugPresence').props['aria-checked'], true, 'after the write it optimistically shows on')
     view.field('debugPresence').props.onClick()
     await run.settle()
     assert.deepEqual(run.settings.calls.update[1], {
@@ -1034,9 +1074,9 @@ test('a stored value beyond the slider range is still shown truthfully', async (
   try {
     const view = await open(run)
     const slider = view.field('presenceWindowMs')
-    assert.equal(slider.props.value, 30, '30 秒不会显示成上限 10 秒')
-    assert.equal(slider.props.max, 30, '滑块自己放宽到真实取值')
-    assert.match(view.text, /30 秒/)
+    assert.equal(slider.props.value, 30, '30 s is not shown as the 10 s ceiling')
+    assert.equal(slider.props.max, 30, 'the slider widens its own max to the real value')
+    assert.match(view.text, /30 s/)
   } finally {
     run.stop()
   }
@@ -1047,12 +1087,12 @@ test('dragging a slider changes only the local readout; releasing writes it in m
   try {
     let view = await open(run)
     let slider = view.field('activityHoldMs')
-    assert.equal(slider.props.value, 30, '默认 30 秒')
+    assert.equal(slider.props.value, 6, 'the default is 6 s')
 
     slider.props.onInput({ target: { value: '45' } })
     view = render(run)
-    assert.match(view.text, /45 秒/, '拖动中读数是 45 秒')
-    assert.equal(run.settings.calls.update.length, 0, 'input 事件不写')
+    assert.match(view.text, /45 s/, 'the readout while dragging is 45 s')
+    assert.equal(run.settings.calls.update.length, 0, 'an input event does not write')
 
     slider = view.field('activityHoldMs')
     slider.fire('change')
@@ -1062,8 +1102,8 @@ test('dragging a slider changes only the local readout; releasing writes it in m
     ])
 
     view = render(run)
-    assert.equal(view.field('activityHoldMs').props.value, 45, '写入后仍停在松手的位置')
-    assert.match(view.text, /45 秒/)
+    assert.equal(view.field('activityHoldMs').props.value, 45, 'after the write it stays where it was released')
+    assert.match(view.text, /45 s/)
   } finally {
     run.stop()
   }
@@ -1076,8 +1116,8 @@ test('a write conflict re-describes and retries once with the new revision', asy
     await run.settle()
 
     assert.deepEqual(run.settings.calls.update.map(call => call.expected), [3, 4])
-    assert.equal(run.settings.calls.describe, 2, '冲突后重新读一次命名空间')
-    assert.doesNotMatch(render(run).text, /没保存成功/, '重试成功后不留错误行')
+    assert.equal(run.settings.calls.describe, 2, 'the namespace is read again after a conflict')
+    assert.doesNotMatch(render(run).text, /Could not save/, 'a successful retry leaves no error line')
   } finally {
     run.stop()
   }
@@ -1093,17 +1133,17 @@ test('with debug mode on the status line follows the heartbeat snapshot', async 
     let view = render(run)
     assert.equal(view.field('debugPresence').props['aria-checked'], true)
     assert.equal(view.presence().props['data-notify-presence'], 'watching')
-    assert.match(view.text, /正在看/)
-    assert.match(view.text, /心跳正常 · 最近一次交互 0 秒前/)
-    assert.match(view.text, /已上报心跳 1 次/)
+    assert.match(view.text, /Watching/)
+    assert.match(view.text, /Heartbeat healthy · last interaction 0s ago/)
+    assert.match(view.text, /Heartbeats reported: 1/)
 
     run.page.focused = false
     run.tick()
     view = render(run)
     assert.equal(view.presence().props['data-notify-presence'], 'away')
-    assert.match(view.text, /没在看/)
-    assert.match(view.text, /页面不可见或未聚焦/)
-    assert.match(view.text, /已上报心跳 1 次/, '没在看的那一拍不计数')
+    assert.match(view.text, /Not watching/)
+    assert.match(view.text, /Page hidden or unfocused/)
+    assert.match(view.text, /Heartbeats reported: 1/, 'a beat while away is not counted')
 
     run.page.focused = true
     run.page.fire('window', 'pointermove')
@@ -1111,7 +1151,7 @@ test('with debug mode on the status line follows the heartbeat snapshot', async 
     run.tick()
     view = render(run)
     assert.equal(view.presence().props['data-notify-presence'], 'away')
-    assert.match(view.text, /超过 31 秒没有交互/)
+    assert.match(view.text, /No interaction for over 31s/)
   } finally {
     run.stop()
   }
@@ -1122,9 +1162,9 @@ test('with debug mode off no status line renders', async () => {
   try {
     const view = await open(run)
     assert.equal(view.presence(), undefined)
-    assert.doesNotMatch(view.text, /心跳正常/)
-    assert.doesNotMatch(view.text, /已上报心跳/)
-    assert.match(view.text, /调试模式/, '开关行本身仍在')
+    assert.doesNotMatch(view.text, /Heartbeat healthy/)
+    assert.doesNotMatch(view.text, /Heartbeats reported/)
+    assert.match(view.text, /Debug mode/, 'the switch row itself is still there')
   } finally {
     run.stop()
   }
@@ -1134,10 +1174,10 @@ test('a missing settings service disables the controls with a notice instead of 
   const run = start({ settings: createSettings({ describeError: new Error('no settings provider is mounted') }) })
   try {
     const view = await open(run)
-    assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
-    assert.equal(view.switches.length, 8, '控件仍然渲染，只是禁用')
+    assert.match(view.text, /This profile runs no settings service, so these controls cannot change/)
+    assert.equal(view.switches.length, 7, 'the controls still render, only disabled')
     for (const control of view.switches) assert.equal(control.props.disabled, true)
-    for (const field of ['activityHoldMs', 'volume']) {
+    for (const field of ['activityHoldMs']) {
       assert.equal(view.field(field).props.disabled, true)
     }
     assert.equal(view.field('language').props.style.opacity, 0.5)
@@ -1165,7 +1205,7 @@ test('the heartbeat still reports with no settings service at all', async () => 
   const run = start({ settingsRemote: 'absent' })
   try {
     const view = await open(run)
-    assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
+    assert.match(view.text, /This profile runs no settings service, so these controls cannot change/)
     // The heartbeat is the core of the browser half and must not depend on the
     // namespace that only the panel needs.
     run.tick()
@@ -1179,7 +1219,7 @@ test('a profile without the plugin namespace gets the same notice', async () => 
   const run = start({ settings: createSettings({ ns: null }) })
   try {
     const view = await open(run)
-    assert.match(view.text, /这个 profile 没有启用设置服务，改不了/)
+    assert.match(view.text, /This profile runs no settings service, so these controls cannot change/)
     assert.equal(view.field('notifyOnCompleted').props.disabled, true)
   } finally {
     run.stop()
@@ -1193,11 +1233,11 @@ test('only volatile fields stay editable; the rest disable and keep their toolti
   const run = start({ settings: createSettings({ fields }) })
   try {
     const view = await open(run)
-    assert.equal(view.field('notifyOnCompleted').props.disabled, false, 'volatile 字段可改')
+    assert.equal(view.field('notifyOnCompleted').props.disabled, false, 'a volatile field stays writable')
     assert.equal(view.field('notifyOnCompleted').props.title, undefined)
-    assert.equal(view.field('notifyOnError').props.disabled, true, '非 volatile 字段禁用')
-    assert.match(view.field('notifyOnError').props.title, /改不了/)
-    assert.equal(view.field('language').props.style.opacity, 0.5, '分段控件同样禁用')
+    assert.equal(view.field('notifyOnError').props.disabled, true, 'a non-volatile field is disabled')
+    assert.match(view.field('notifyOnError').props.title, /cannot change this field live/)
+    assert.equal(view.field('language').props.style.opacity, 0.5, 'the segmented control is disabled too')
     assert.equal(view.choices()[0].props.disabled, true)
   } finally {
     run.stop()
@@ -1209,17 +1249,17 @@ test('unmounting the component clears subscriptions and native listeners', async
   try {
     const view = await open(run)
     const slider = view.field('activityHoldMs')
-    assert.equal(slider.listenerCount('change'), 1, '松手监听挂在原生 change 上')
+    assert.equal(slider.listenerCount('change'), 1, 'the release listener is attached to the native change event')
 
     run.tick()
     const before = run.react.notifications()
-    assert.ok(before >= 1, '组件订阅了面板状态')
+    assert.ok(before >= 1, 'the component subscribed to the panel store')
 
     run.react.unmount()
 
-    assert.equal(slider.listenerCount('change'), 0, 'effect 清理移除了原生监听')
+    assert.equal(slider.listenerCount('change'), 0, 'the effect cleanup removed the native listener')
     run.tick()
-    assert.equal(run.react.notifications(), before, '卸载后心跳不再通知组件')
+    assert.equal(run.react.notifications(), before, 'after unmount the heartbeat no longer notifies the component')
   } finally {
     run.stop()
   }
@@ -1236,7 +1276,7 @@ test('the presence store snapshot and subscription contract', () => {
 
     store.beat()
     const snapshot = store.getSnapshot()
-    assert.equal(reports, 1, '正在看的一拍上报一次')
+    assert.equal(reports, 1, 'a watching beat reports once')
     assert.equal(snapshot.watching, true)
     assert.equal(snapshot.visible, true)
     assert.equal(snapshot.focused, true)
@@ -1248,13 +1288,13 @@ test('the presence store snapshot and subscription contract', () => {
     run.page.clock += 5_000
     store.touch()
     store.beat()
-    assert.equal(store.getSnapshot().watching, true, 'touch 之后重新开始计时')
+    assert.equal(store.getSnapshot().watching, true, 'touch restarts the hold')
     assert.equal(store.getSnapshot().beats, 2)
 
     dispose()
     run.page.clock += 5_000
     store.beat()
-    assert.equal(notifications, 2, 'disposer 之后不再通知')
+    assert.equal(notifications, 2, 'no notifications after the disposer runs')
 
     store.dispose()
     run.page.fire('window', 'pointermove')
@@ -1272,20 +1312,14 @@ test('the presence store snapshot and subscription contract', () => {
 test('without connector support the connector section disables and explains why', async () => {
   const run = start()
   try {
-    const zh = await open(run)
-    assert.deepEqual(zh.sections, ['settings', 'connectors', 'notifications', 'developer'])
-    assert.match(zh.text, /连接器/)
-    assert.match(zh.text, /飞书提醒/)
-    assert.match(zh.text, /通过已授权的飞书连接器再发一份提醒/)
-    assert.equal(zh.field('feishuSend').props.disabled, true)
-    assert.match(zh.text, /这个 DSH 版本没有连接器，暂时用不了。/)
-    assert.equal(zh.field('feishuTarget'), undefined, '没有连接器时不显示接收者输入框')
-
-    run.setLocale('en')
-    const en = render(run)
-    assert.match(en.text, /Connectors/)
-    assert.match(en.text, /Feishu reminders/)
-    assert.match(en.text, /This DSH version has no connectors, so this stays off./)
+    const view = await open(run)
+    assert.deepEqual(view.sections, ['settings', 'connectors', 'notifications', 'developer'])
+    assert.match(view.text, /Connectors/)
+    assert.match(view.text, /Feishu reminders/)
+    assert.match(view.text, /Also send every reminder through the authorized Feishu connector/)
+    assert.equal(view.field('feishuSend').props.disabled, true)
+    assert.match(view.text, /This DSH version has no connectors, so this stays off./)
+    assert.equal(view.field('feishuTarget'), undefined, 'no recipient input without connectors')
   } finally {
     run.stop()
   }
@@ -1298,10 +1332,7 @@ test('with connectors but no Feishu account it asks to install one first', async
   try {
     const view = await open(run)
     assert.equal(view.field('feishuSend').props.disabled, true)
-    assert.match(view.text, /先去「连接器」安装飞书连接器。/)
-
-    run.setLocale('en')
-    assert.match(render(run).text, /Install the Feishu connector in Connectors first./)
+    assert.match(view.text, /Install the Feishu connector in Connectors first./)
   } finally {
     run.stop()
   }
@@ -1314,7 +1345,7 @@ test('an account entry without a package name is recognized by feishu in its key
   try {
     const view = await open(run)
     assert.equal(view.field('feishuSend').props.disabled, false)
-    assert.doesNotMatch(view.text, /先去「连接器」安装飞书连接器。/)
+    assert.doesNotMatch(view.text, /Install the Feishu connector in Connectors first./)
   } finally {
     run.stop()
   }
@@ -1327,17 +1358,13 @@ test('the switch disables while the Feishu account is checked and enables when t
   try {
     const checking = await open(run)
     assert.equal(checking.field('feishuSend').props.disabled, true)
-    assert.match(checking.text, /正在检查飞书连接…/)
-
-    run.setLocale('en')
-    assert.match(render(run).text, /Checking the Feishu connection…/)
-    run.setLocale('zh')
+    assert.match(checking.text, /Checking the Feishu connection…/)
 
     connectors.push([feishuAccount('connected')])
     await settle()
     const connected = render(run)
-    assert.equal(connected.field('feishuSend').props.disabled, false, '流的新一帧解除禁用')
-    assert.doesNotMatch(connected.text, /正在检查飞书连接…/, '已连接后检查提示消失')
+    assert.equal(connected.field('feishuSend').props.disabled, false, 'the next stream frame enables the switch')
+    assert.doesNotMatch(connected.text, /Checking the Feishu connection…/, 'the checking hint disappears once connected')
   } finally {
     run.stop()
   }
@@ -1351,22 +1378,19 @@ test('an unauthorized Feishu account disables the switch and a click writes noth
     const view = await open(run)
     const control = view.field('feishuSend')
     assert.equal(control.props.disabled, true)
-    assert.equal(control.props['aria-checked'], true, '禁用时仍显示当前值')
-    assert.match(view.text, /先去「连接器 → 飞书」完成授权。/)
-    assert.equal(view.field('feishuTarget'), undefined, '未授权时不显示接收者输入框')
+    assert.equal(control.props['aria-checked'], true, 'a disabled switch still shows the current value')
+    assert.match(view.text, /Authorize Feishu in Connectors first./)
+    assert.equal(view.field('feishuTarget'), undefined, 'no recipient input while unauthorized')
 
     control.props.onClick()
     await settle()
-    assert.equal(run.settings.calls.update.length, 0, '禁用态点击不触发服务端写')
+    assert.equal(run.settings.calls.update.length, 0, 'a click on a disabled switch writes nothing')
 
     connectors.push([feishuAccount('unavailable')])
     await settle()
     const unavailable = render(run)
-    assert.equal(unavailable.field('feishuSend').props.disabled, true, 'unavailable 同样按未授权处理')
-    assert.match(unavailable.text, /先去「连接器 → 飞书」完成授权。/)
-
-    run.setLocale('en')
-    assert.match(render(run).text, /Authorize Feishu in Connectors first./)
+    assert.equal(unavailable.field('feishuSend').props.disabled, true, 'unavailable counts as unauthorized too')
+    assert.match(unavailable.text, /Authorize Feishu in Connectors first./)
   } finally {
     run.stop()
   }
@@ -1380,7 +1404,7 @@ test('with Feishu connected the switch writes feishuSend at the current revision
     const view = await open(run)
     assert.equal(view.field('feishuSend').props.disabled, false)
     assert.equal(view.field('feishuSend').props['aria-checked'], false)
-    assert.equal(view.field('feishuTarget'), undefined, '关闭时不显示接收者')
+    assert.equal(view.field('feishuTarget'), undefined, 'no recipient row while the switch is off')
 
     view.field('feishuSend').props.onClick()
     await settle()
@@ -1388,8 +1412,8 @@ test('with Feishu connected the switch writes feishuSend at the current revision
       { ns: 'include:dsh-attentive', patch: { feishuSend: true }, expected: 3 },
     ])
     const on = render(run)
-    assert.equal(on.field('feishuSend').props['aria-checked'], true, '写入后乐观显示为开')
-    assert.notEqual(on.field('feishuTarget'), undefined, '打开后才出现接收者输入框')
+    assert.equal(on.field('feishuSend').props['aria-checked'], true, 'after the write it optimistically shows on')
+    assert.notEqual(on.field('feishuTarget'), undefined, 'the recipient input appears only after turning it on')
 
     on.field('feishuSend').props.onClick()
     await settle()
@@ -1398,7 +1422,7 @@ test('with Feishu connected the switch writes feishuSend at the current revision
       patch: { feishuSend: false },
       expected: 4,
     })
-    assert.equal(render(run).field('feishuTarget'), undefined, '关闭后接收者行消失')
+    assert.equal(render(run).field('feishuTarget'), undefined, 'the recipient row disappears after turning it off')
   } finally {
     run.stop()
   }
@@ -1412,11 +1436,11 @@ test('the recipient input saves on blur or Enter and the placeholder names the s
     let view = await open(run)
     let input = view.field('feishuTarget')
     assert.equal(input.props.type, 'text')
-    assert.match(input.props.placeholder, /留空 = 发给我自己（林小满）/)
+    assert.match(input.props.placeholder, /Empty = send to me \(Alice\)/)
 
     input.props.onChange({ target: { value: 'oc_123' } })
     view = render(run)
-    assert.equal(run.settings.calls.update.length, 0, '逐字输入不写盘')
+    assert.equal(run.settings.calls.update.length, 0, 'typing does not write')
     view.field('feishuTarget').props.onBlur()
     await settle()
     assert.deepEqual(run.settings.calls.update, [
@@ -1425,7 +1449,7 @@ test('the recipient input saves on blur or Enter and the placeholder names the s
 
     view = render(run)
     input = view.field('feishuTarget')
-    assert.equal(input.props.value, 'oc_123', '写盘后显示已保存的值')
+    assert.equal(input.props.value, 'oc_123', 'after the write it shows the saved value')
     input.props.onChange({ target: { value: 'oc_456' } })
     view = render(run)
     view.field('feishuTarget').props.onKeyDown({ key: 'Enter' })
@@ -1442,8 +1466,9 @@ test('the recipient input saves on blur or Enter and the placeholder names the s
 
 test('the placeholder falls back to the signed-in account when the name is unavailable', async () => {
   const connectors = createConnectorAccounts()
-  connectors.push([feishuAccount('connected', { detail: { zh: '已连接。', en: 'Connected.' } })])
-  const run = start({ connectors, settings: createSettings({ value: { feishuSend: true } }) })
+  connectors.push([feishuAccount('connected', { detail: { en: 'Connected.' } })])
+  // The zh render is deliberate: this also pins the localized fallback copy.
+  const run = start({ connectors, locale: 'zh', settings: createSettings({ value: { feishuSend: true } }) })
   try {
     const view = await open(run)
     assert.match(view.field('feishuTarget').props.placeholder, /当前登录账号/)
@@ -1464,7 +1489,7 @@ test('unmounting and the ctx.effect cleanup both abort the account stream', asyn
     assert.equal(unmounted.calls.watch.length, 1)
     assert.equal(unmounted.signals[0].aborted, false)
     first.react.unmount()
-    assert.equal(unmounted.signals[0].aborted, true, '组件卸载断流')
+    assert.equal(unmounted.signals[0].aborted, true, 'unmounting aborts the account stream')
   } finally {
     first.stop()
   }
@@ -1476,7 +1501,7 @@ test('unmounting and the ctx.effect cleanup both abort the account stream', asyn
     await open(second)
     assert.equal(disposed.signals[0].aborted, false)
     second.dispose()
-    assert.equal(disposed.signals[0].aborted, true, 'ctx.effect disposer 断流')
+    assert.equal(disposed.signals[0].aborted, true, 'the ctx.effect disposer aborts the account stream')
   } finally {
     second.stop()
   }
@@ -1493,12 +1518,12 @@ test('an account stream error leaves the panel usable and the state unauthorized
 
     const view = render(run)
     assert.equal(view.field('feishuSend').props.disabled, true)
-    assert.match(view.text, /先去「连接器 → 飞书」完成授权。/)
+    assert.match(view.text, /Authorize Feishu in Connectors first./)
 
     run.react.unmount()
     const remounted = render(run)
     assert.notEqual(remounted.tree, null)
-    assert.equal(connectors.calls.watch.length, 2, '下次挂载重试探测')
+    assert.equal(connectors.calls.watch.length, 2, 'the next mount probes again')
   } finally {
     run.stop()
   }
@@ -1510,19 +1535,19 @@ test('an account stream with no first frame for five seconds counts as unauthori
   try {
     const view = await open(run)
     assert.equal(view.field('feishuSend').props.disabled, true)
-    assert.match(view.text, /正在检查飞书连接…/, '第一帧之前按检查中处理')
+    assert.match(view.text, /Checking the Feishu connection…/, 'before the first frame the row counts as checking')
     const guard = run.page.timeouts.find(entry => entry.delay === 5_000)
-    assert.notEqual(guard, undefined, '首帧超时计时器已挂上')
+    assert.notEqual(guard, undefined, 'the first-frame timeout timer is registered')
 
     guard.callback()
     await settle()
     const timedOut = render(run)
-    assert.match(timedOut.text, /先去「连接器 → 飞书」完成授权。/)
+    assert.match(timedOut.text, /Authorize Feishu in Connectors first./)
     assert.equal(timedOut.field('feishuSend').props.disabled, true)
 
     run.react.unmount()
     render(run)
-    assert.equal(connectors.calls.watch.length, 2, '下次挂载重新探测')
+    assert.equal(connectors.calls.watch.length, 2, 'the next mount probes again')
   } finally {
     run.stop()
   }
@@ -1537,12 +1562,9 @@ test('a settings schema missing a field disables the Feishu row and says this ve
     const run = start({ connectors, settings: createSettings({ fields }) })
     try {
       const view = await open(run)
-      assert.equal(view.field('feishuSend').props.disabled, true, `缺 ${missing} 时禁用`)
-      assert.match(view.text, /当前版本不支持/)
-      assert.equal(view.field('feishuTarget'), undefined, '不支持时不显示接收者输入框')
-
-      run.setLocale('en')
-      assert.match(render(run).text, /This version does not support it./)
+      assert.equal(view.field('feishuSend').props.disabled, true, `the switch is disabled when ${missing} is missing`)
+      assert.match(view.text, /This version does not support it./)
+      assert.equal(view.field('feishuTarget'), undefined, 'no recipient input when unsupported')
     } finally {
       run.stop()
     }

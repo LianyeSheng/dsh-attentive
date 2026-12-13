@@ -44,14 +44,11 @@ try {
       .volatile(),
     // The browser half gates its heartbeat on this; the Host only forwards it, so
     // it is live too: the page reads the reference on every beat.
-    activityHoldMs: z.number().min(3000).max(600000).default(30000)
+    activityHoldMs: z.number().min(3000).max(600000).default(6000)
       .description('How long after the last mouse, scroll or key interaction the page still counts as "watching" (ms). Sent to the browser half, so a change applies without a restart.')
       .volatile(),
     debugPresence: z.boolean().default(false)
       .description('Show a live "watching" indicator on the plugin page; the page half reads it and draws the icon.')
-      .volatile(),
-    minTurnMs: z.number().default(0)
-      .description('Stay silent for turns shorter than this (ms); a failed or blocked turn always speaks. 0 notifies every turn.')
       .volatile(),
     notifyOnCompleted: z.boolean().default(true)
       .description('Notify when a turn completes normally.')
@@ -65,14 +62,11 @@ try {
     notifyOnAborted: z.boolean().default(false)
       .description('Notify when a turn is aborted.')
       .volatile(),
-    respectDnd: z.boolean().default(true)
-      .description('Skip the cue while do-not-disturb is on; the popup is still sent.')
+    soundEnabled: z.boolean().default(true)
+      .description('Play the reminder cue. Turning it off silences every cue while the popup, the unread mark and the Feishu copy still go out.')
       .volatile(),
     suppressWhileChildrenRun: z.boolean().default(true)
       .description('Stay silent when the lead ends a turn only to wait for its delegated workers.')
-      .volatile(),
-    volume: z.number().default(0.85)
-      .description('Cue volume, from 0 to 1; the platform clamps it.')
       .volatile(),
     feishuSend: z.boolean().default(false)
       .description('Also send every reminder through the Feishu connector (needs a signed-in @deepseek-ai/dsh-feishu account).')
@@ -99,7 +93,7 @@ export interface Options {
   notifyOnAttention: boolean
   notifyOnAborted: boolean
   leadOnly: boolean
-  minTurnMs: number
+  /** Linux only: the notification executable; empty means the backend default. */
   command: string
   appName: string
   urgency: string
@@ -114,10 +108,8 @@ export interface Options {
   sound: string
   soundAttention: string
   soundError: string
-  volume: number
-  player: string
-  respectDnd: boolean
-  dndCommand: string
+  /** Play reminder cue sounds; off silences every cue while popups still go out. */
+  soundEnabled: boolean
   /** Also send every delivered notification through the Feishu connector. */
   feishuSend: boolean
   /**
@@ -147,8 +139,9 @@ export const DEFAULTS: Options = {
   notifyOnAttention: true,
   notifyOnAborted: false,
   leadOnly: true,
-  minTurnMs: 0,
-  command: 'notify-send',
+  // The platform picks its own executable: Linux uses `notify-send` unless this
+  // names another one, and macOS/Windows ignore the value.
+  command: '',
   appName: 'DeepSeek Harness',
   urgency: 'normal',
   timeoutMs: 8000,
@@ -161,10 +154,9 @@ export const DEFAULTS: Options = {
   sound: 'sounds/bounce.ogg',
   soundAttention: 'sounds/spring.ogg',
   soundError: 'sounds/fail.ogg',
-  volume: 0.85,
-  player: '',
-  respectDnd: true,
-  dndCommand: '',
+  // Cue sound is on unless the user mutes it from the settings page; the popup
+  // and the Feishu copy are unaffected either way.
+  soundEnabled: true,
   // The connector is an extra copy of each notification, not a replacement: the
   // popup still goes out first and the two channels never wait on each other.
   feishuSend: false,
@@ -182,7 +174,7 @@ export const DEFAULTS: Options = {
   // interaction the page still counts as "watching". The Host never reads this
   // value; it is volatile in `Config`, so the browser half gets it in its boot
   // entry and a form/slider change applies without a restart.
-  activityHoldMs: 30000,
+  activityHoldMs: 6000,
   // Page-half only: the plugin page reads this live field and draws a "watching"
   // indicator, so presence can be checked without reading the debug log.
   debugPresence: false,

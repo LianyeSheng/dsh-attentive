@@ -5,17 +5,20 @@
  * choice is made once per activation and never switches at runtime. An unknown
  * platform (a BSD, say) gets the Linux backend, which is the closest thing to a
  * portable POSIX implementation and reports its failures honestly.
+ *
+ * Each implementation lives in its own directory below this one; everything
+ * that is not shared contract or shared helper belongs there.
  */
 
-import { createDarwinBackend } from './darwin.ts'
-import { createLinuxBackend } from './linux.ts'
-import { createWindowsBackend } from './win32.ts'
+import { createDarwinBackend } from './darwin/index.ts'
+import { createLinuxBackend } from './linux/index.ts'
+import { createWindowsBackend } from './win32/index.ts'
 import type { DesktopBackend } from './types.ts'
 
 export * from './types.ts'
-export { createDarwinBackend } from './darwin.ts'
-export { createLinuxBackend } from './linux.ts'
-export { createWindowsBackend } from './win32.ts'
+export { createDarwinBackend } from './darwin/index.ts'
+export { createLinuxBackend } from './linux/index.ts'
+export { createWindowsBackend } from './win32/index.ts'
 
 /**
  * Create the desktop backend for one platform.
